@@ -325,17 +325,24 @@ async function fbAuth(ep,body){
 function cashCatObj(){
   const bs=brs(),M=MAIN();
   const prods=D.products.filter(p=>!p.hidden).map(p=>{
-    const b={};bs.forEach(x=>{const v=((D.st.bprice||{})[p.id]||{})[x];b[x]=[v>0?v:eff(p),Math.max(0,atB(p,x))]});
+    const b={};bs.forEach(x=>{const v=((D.st.bprice||{})[p.id]||{})[x];b[x]=[v>0?v:(isSA(x)?r2(eff(p)/fxR()):eff(p)),Math.max(0,atB(p,x))]});
     const ks=[p.code].concat((p.units||[]).map(u=>u.bc),Object.values(((D.st&&D.st.bbc)||{})[p.id]||{})).filter(Boolean).map(String);
     return{i:p.id,n:p.name,c:p.code||'',k:[...new Set(ks)],b,u:(p.units||[]).filter(u=>u.bc).map(u=>({n:u.n,f:+u.f||1,bc:String(u.bc),pr:+u.pr>0?+u.pr:0}))};
   });
-  return{v:Date.now(),pinH:D.set.cashPinH||'',shop:D.set.shop||'',addr:D.set.addr||'',vat:D.set.vat||'',brs:bs,main:M,products:prods};
+  return{v:Date.now(),cty:D.cfg.cty||{},sa:saCfg(),pinH:D.set.cashPinH||'',shop:D.set.shop||'',addr:D.set.addr||'',vat:D.set.vat||'',brs:bs,main:M,products:prods};
 }
 function cashPost(c,k,x){
   if((D.cashVoid||{})[k])return false;
   const rows=[];(x.items||[]).forEach(z=>{const p=P(+z.pid);if(p&&+z.qty>0)rows.push({pid:p.id,qty:+z.qty,price:+z.price,un:z.un||'',uq:z.uq||0,f:z.f||1})});
   if(!rows.length)return false;
   const due=x.method==='due';D.billSeq=(D.billSeq||0)+1;
+  if(isSA(c.br)){
+    const s=buildSaleSA(rows.map(r=>{const p=P(r.pid)||{};return{pid:r.pid,name:p.name+(r.un?' — '+r.uq+' '+r.un+' (×'+r.f+')':''),code:p.code||'',qty:r.qty,price:r.price,cost:p.cost||0}}),+x.disc||0,x.method||'cash',{id:'B'+pad(D.billSeq),t:+x.t||Date.now(),src:'pos',cust:x.cust||'',phone:x.phone||'',paidAt:due?null:(+x.t||Date.now()),ck:k,cashier:c.user,cname:c.name,cno:x.no||'',br:c.br});
+    s.paidAmt=due?0:s.total;
+    s.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','বিল #'+s.id+' ('+c.name+')',i.cost);bqAdj(P(i.pid),c.br,-i.qty)});
+    saArchive(s,x.no||s.id,{cname:c.name,br:c.br});
+    postSale(s,{cc:c.br||MAIN()});D.sales.unshift(s);return true;
+  }
   const s=buildSale(rows,+x.disc||0,0,x.method||'cash',{id:'B'+pad(D.billSeq),t:+x.t||Date.now(),src:'pos',cust:x.cust||'',phone:x.phone||'',paidAt:due?null:(+x.t||Date.now()),ck:k,cashier:c.user,cname:c.name,cno:x.no||'',br:c.br});
   s.items.forEach((it,i)=>{if(rows[i].un)it.name+=' — '+rows[i].uq+' '+rows[i].un+' (×'+rows[i].f+')'});
   s.paidAmt=due?0:s.total;
@@ -371,6 +378,148 @@ async function cashBackfill(manual){
     else if(manual)toast('পুরনো রেকর্ড পাওয়া যায়নি')
   }catch(e){if(manual)toast('❌ '+e.message)}
 }
+/* minimal QR encoder (byte mode, ECC L, v1-15) -> SVG */
+const QR=(function(){
+const CW=[0,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22],BL=[0,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6];
+const EXP=new Array(512),LOG=new Array(256);
+(function(){let x=1;for(let i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=0x11d}for(let i=255;i<512;i++)EXP[i]=EXP[i-255]})();
+const mul=(a,b)=>a&&b?EXP[LOG[a]+LOG[b]]:0;
+function rsGen(n){let r=[1];for(let i=0;i<n;i++){const nr=new Array(r.length+1).fill(0);for(let j=0;j<r.length;j++){nr[j]^=r[j];nr[j+1]^=mul(r[j],EXP[i])}r=nr}return r}
+function rsRem(data,n){const g=rsGen(n),res=new Array(n).fill(0);for(const b of data){const f=b^res.shift();res.push(0);for(let i=0;i<n;i++)res[i]^=mul(g[i+1],f)}return res}
+function raw(v){let r=(16*v+128)*v+64;if(v>=2){const a=Math.floor(v/7)+2;r-=(25*a-10)*a-55;if(v>=7)r-=36}return r}
+function alignPos(v){if(v===1)return[];const n=Math.floor(v/7)+2,size=v*4+17,step=Math.ceil((v*4+4)/(n*2-2))*2,r=[6];for(let p=size-7;r.length<n;p-=step)r.splice(1,0,p);return r}
+function encode(text){
+  const bytes=Array.from(new TextEncoder().encode(text));
+  let v=1;for(;v<=15;v++){const cap=Math.floor(raw(v)/8)-CW[v]*BL[v];if(4+8+bytes.length*8<=cap*8)break}
+  if(v>15)throw new Error('QR too long');
+  const nd=Math.floor(raw(v)/8)-CW[v]*BL[v],bits=[];
+  const put=(val,len)=>{for(let i=len-1;i>=0;i--)bits.push((val>>>i)&1)};
+  put(4,4);put(bytes.length,v<10?8:16);bytes.forEach(b=>put(b,8));
+  put(0,Math.min(4,nd*8-bits.length));while(bits.length%8)bits.push(0);
+  const cw=[];for(let i=0;i<bits.length;i+=8){let b=0;for(let j=0;j<8;j++)b=b<<1|bits[i+j];cw.push(b)}
+  for(let p=0xEC;cw.length<nd;p^=0xEC^0x11)cw.push(p);
+  const nb=BL[v],ec=CW[v],tot=Math.floor(raw(v)/8),sh=nb-tot%nb,sl=Math.floor(tot/nb),blocks=[];
+  for(let i=0,k=0;i<nb;i++){const len=sl-ec+(i<sh?0:1),d=cw.slice(k,k+len);k+=len;blocks.push({d,e:rsRem(d,ec)})}
+  const all=[];for(let i=0;i<blocks[blocks.length-1].d.length;i++)blocks.forEach(b=>{if(i<b.d.length)all.push(b.d[i])});
+  for(let i=0;i<ec;i++)blocks.forEach(b=>all.push(b.e[i]));
+  const size=v*4+17,M=[],F=[];for(let i=0;i<size;i++){M.push(new Array(size).fill(false));F.push(new Array(size).fill(false))}
+  const set=(x,y,d)=>{M[y][x]=d;F[y][x]=true};
+  for(let i=0;i<size;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+  const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.max(Math.abs(dx),Math.abs(dy)),x=cx+dx,y=cy+dy;if(x>=0&&x<size&&y>=0&&y<size)set(x,y,d!==2&&d!==4)}};
+  finder(3,3);finder(size-4,3);finder(3,size-4);
+  const ap=alignPos(v);ap.forEach((ax,i)=>ap.forEach((ay,j)=>{if((i===0&&j===0)||(i===0&&j===ap.length-1)||(i===ap.length-1&&j===0))return;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(ax+dx,ay+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)}));
+  const fmt=(mask)=>{const data=1<<3|mask;let r=data;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);const b=(data<<10|r)^0x5412,g=i=>((b>>>i)&1)!==0;
+    for(let i=0;i<=5;i++)set(8,i,g(i));set(8,7,g(6));set(8,8,g(7));set(7,8,g(8));for(let i=9;i<15;i++)set(14-i,8,g(i));
+    for(let i=0;i<8;i++)set(size-1-i,8,g(i));for(let i=8;i<15;i++)set(8,size-15+i,g(i));set(8,size-8,true)};
+  fmt(0);
+  if(v>=7){let r=v;for(let i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1F25);const b=v<<12|r;for(let i=0;i<18;i++){const bit=((b>>>i)&1)!==0,a=size-11+i%3,c=Math.floor(i/3);set(a,c,bit);set(c,a,bit)}}
+  // place data
+  const bitsAll=[];all.forEach(b=>{for(let i=7;i>=0;i--)bitsAll.push((b>>>i)&1)});
+  let bi=0;const base=M.map(r=>r.slice());
+  for(let right=size-1;right>=1;right-=2){if(right===6)right=5;for(let vert=0;vert<size;vert++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?size-1-vert:vert;if(!F[y][x]&&bi<bitsAll.length){base[y][x]=bitsAll[bi]===1;bi++}}}
+  const masks=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,(x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+  function penalty(g){let p=0;const n=size;
+    for(let y=0;y<n;y++){let run=1;for(let x=1;x<n;x++){if(g[y][x]===g[y][x-1]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(let x=0;x<n;x++){let run=1;for(let y=1;y<n;y++){if(g[y][x]===g[y-1][x]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const c=g[y][x];if(c===g[y][x+1]&&c===g[y+1][x]&&c===g[y+1][x+1])p+=3}
+    const pat=[1,0,1,1,1,0,1,0,0,0,0],pr=pat.slice().reverse();
+    const chk=(arr)=>{let c=0;for(let i=0;i+11<=arr.length;i++){let a=true,b=true;for(let k=0;k<11;k++){if(arr[i+k]!==pat[k])a=false;if(arr[i+k]!==pr[k])b=false}if(a||b)c++}return c};
+    for(let y=0;y<n;y++)p+=chk(g[y].map(Number))*40;for(let x=0;x<n;x++)p+=chk(g.map(r=>Number(r[x])))*40;
+    let dark=0;g.forEach(r=>r.forEach(c=>{if(c)dark++}));p+=Math.floor(Math.abs(dark*20-n*n*10)/(n*n))*10;return p}
+  let best=null,bestP=1e9,bestM=0;
+  for(let m=0;m<8;m++){const g=base.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!F[y][x]&&masks[m](x,y))g[y][x]=!g[y][x];
+    // apply format for this mask onto g
+    const save=M.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)M[y][x]=g[y][x];fmt(m);const gg=M.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)M[y][x]=save[y][x];
+    const p=penalty(gg);if(p<bestP){bestP=p;best=gg;bestM=m}}
+  return best;
+}
+function svg(text,px){const g=encode(text),n=g.length,q=4,s=px||4;let d='';
+  for(let y=0;y<n;y++){let x=0;while(x<n){if(g[y][x]){let e=x;while(e<n&&g[y][e])e++;d+=`M${x+q},${y+q}h${e-x}v1h${-(e-x)}z`;x=e}else x++}}
+  const w=(n+q*2);return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${w}" width="${w*s}" height="${w*s}" shape-rendering="crispEdges"><rect width="${w}" height="${w}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`}
+return{svg,encode};
+})();
+/* ZATCA TLV base64 */
+function zatcaTLV(seller,vat,iso,total,vatAmt){
+  const enc=new TextEncoder(),parts=[seller,vat,iso,String(total),String(vatAmt)];let out=[];
+  parts.forEach((t,i)=>{const b=Array.from(enc.encode(t));out.push(i+1,b.length,...b)});
+  let s='';out.forEach(b=>s+=String.fromCharCode(b));return btoa(s);
+}
+
+/* ===== SAUDI / ZATCA (Phase 1) ===== */
+const isSA=br=>(D.cfg.cty||{})[br]==='SA';
+const saCfg=()=>Object.assign({name:'',nameAr:'',vat:'',cr:'',addr:'',addrAr:'',rate:15},D.set.sa||{});
+const fxR=()=>+D.set.fx>0?+D.set.fx:1;
+const sar=n=>'SAR '+(Math.round((+n||0)*100)/100).toFixed(2);
+function buildSaleSA(rows,disc,method,extra){
+  const fx=fxR(),rate=+saCfg().rate||15;
+  const sub=r2(sum(rows,r=>r.qty*r.price));disc=Math.min(r2(disc||0),sub);const total=r2(sub-disc),vat=r2(total*rate/(100+rate)),net=r2(total-vat);
+  let rem=disc;const A=rows.map((r,i)=>{const g=r.qty*r.price,sh=i===rows.length-1?rem:r2(sub?disc*g/sub:0);rem=r2(rem-sh);return Object.assign({},r,{lt:r2(g-sh)})});
+  const dl=r2(total-sum(A,r=>r.lt));if(A.length)A[A.length-1].lt=r2(A[A.length-1].lt+dl);
+  let vr=vat;A.forEach((r,i)=>{r.vat=i===A.length-1?vr:r2(total?vat*r.lt/total:0);vr=r2(vr-r.vat);r.net=r2(r.lt-r.vat)});
+  const s=buildSale(A.map(r=>({pid:r.pid,qty:r.qty,price:r2(r.price*fx),cost:r.cost})),r2(disc*fx),0,method,extra);
+  const tb=r2(total*fx),vb=r2(vat*fx);
+  s.sub=r2(sub*fx);s.disc=r2(disc*fx);s.total=tb;s.vat=vb;s.net=r2(tb-vb);
+  let ra=tb,rv=vb;s.items.forEach((it,i)=>{const L=i===s.items.length-1;it.tax='SA';it.rate=rate;it.lt=L?ra:r2(A[i].lt*fx);it.vat=L?rv:r2(A[i].vat*fx);it.net=r2(it.lt-it.vat);ra=r2(ra-it.lt);rv=r2(rv-it.vat);it.name=A[i].name||it.name});
+  s.sa={cur:'SAR',fx,rate,sub,disc,total,vat,net,items:A.map(r=>({pid:r.pid,name:r.name,code:r.code||(P(r.pid)||{}).code||'',qty:r.qty,price:r2(r.price),lt:r.lt,vat:r.vat,net:r.net}))};
+  return s;
+}
+function saArchive(s,sno,extra){
+  D.saInv=D.saInv||[];
+  const r=Object.assign({sno,id:s.id,t:s.t,cust:s.cust||'',phone:s.phone||'',method:s.method},s.sa,extra||{});
+  s.sa.sno=sno;D.saInv.push(JSON.parse(JSON.stringify(r)));return r;
+}
+function saCreditNote(o,retQ,t,extra){ // retQ: {pid:pcs} or null for all remaining
+  const items=[];o.sa.items.forEach(i=>{const q=retQ?Math.min(+i.qty,retQ[i.pid]||0):+i.qty;if(retQ)retQ[i.pid]=Math.max(0,(retQ[i.pid]||0)-q);if(q>0){const lt=r2(i.lt*q/i.qty);items.push({pid:i.pid,name:i.name,code:i.code,qty:q,price:i.price,lt,vat:r2(lt*o.sa.rate/(100+o.sa.rate))})}});
+  if(!items.length)return null;
+  const total=r2(sum(items,i=>i.lt)),vat=r2(sum(items,i=>i.vat));
+  D.saCnSeq=(D.saCnSeq||0)+1;D.saCn=D.saCn||[];
+  const cn=Object.assign({scn:'SCN-'+String(D.saCnSeq).padStart(5,'0'),t:t||Date.now(),sno:o.sa.sno,rate:o.sa.rate,items,total,vat,net:r2(total-vat),part:!!retQ},extra||{});
+  D.saCn.push(cn);return cn;
+}
+function saPartSA(c,o,x){
+  const ret={};(Array.isArray(x.ret)?x.ret:Object.values(x.ret||{})).forEach(r=>{if(r)ret[r.pid]=(ret[r.pid]||0)+(+r.qty||0)});
+  const copy=Object.assign({},ret),cn=saCreditNote(o,copy,+x.at||Date.now(),{cname:c.name,br:c.br,id:o.id});
+  if(!cn)return false;
+  D.cashLog=D.cashLog||[];D.cashLog.unshift({cn:cnNew(),scn:cn.scn,t:cn.t,cname:c.name,cuser:c.user,no:x.no||'',id:o.id,total:cn.total,cur:'SAR',part:1,li:cn.items.map(i=>({n:i.name,c:i.code,q:i.qty,v:i.lt}))});
+  const rem=[];o.sa.items.forEach(i=>{const q=+i.qty-Math.min(+i.qty,ret[i.pid]||0);ret[i.pid]=Math.max(0,(ret[i.pid]||0)-Math.min(+i.qty,ret[i.pid]||0));if(q>0)rem.push({pid:i.pid,name:i.name,code:i.code,qty:q,price:i.price,cost:(o.items.find(z=>z.pid===i.pid)||{}).cost})});
+  const old={id:o.id,t:o.t,cust:o.cust,phone:o.phone,method:o.method,paidAt:o.paidAt,ck:o.ck,cashier:o.cashier,cname:o.cname,cno:o.cno,br:o.br,sno:o.sa.sno,sub:o.sa.sub,disc:o.sa.disc};
+  docReverse('sale',o);
+  if(!rem.length)return true;
+  const nsub=sum(rem,r=>r.qty*r.price),nd=old.sub>0?r2(old.disc*nsub/old.sub):0,due=old.method==='due';
+  const n=buildSaleSA(rem,nd,old.method,{id:old.id,t:old.t,src:'pos',cust:old.cust,phone:old.phone,paidAt:old.paidAt,ck:old.ck,cashier:old.cashier,cname:old.cname,cno:old.cno,br:old.br});
+  n.sa.sno=old.sno;n.paidAmt=due?0:n.total;
+  n.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','বিল #'+n.id+' (সংশোধিত)',i.cost);bqAdj(P(i.pid),old.br,-i.qty)});
+  postSale(n,{cc:old.br||MAIN()});D.sales.unshift(n);return true;
+}
+function saQrHtml(text,cell){
+  const g=QR.encode(text),n=g.length,q=4,c=cell||3,w=(n+q*2)*c;let h=`<div style="width:${w}px;background:#fff;margin:6px auto 0">`;
+  for(let y=-q;y<n+q;y++){h+=`<div style="display:flex;height:${c}px;width:${w}px">`;let x=-q;
+    while(x<n+q){const dk=y>=0&&y<n&&x>=0&&x<n&&g[y][x];let e=x;while(e<n+q&&(y>=0&&y<n&&e>=0&&e<n&&g[y][e])===dk)e++;h+=`<div style="width:${(e-x)*c}px;height:${c}px;background:${dk?'#000':'#fff'}"></div>`;x=e}
+    h+='</div>'}
+  return h+'</div>';
+}
+function saDocHtml(r,isCN){
+  const S=saCfg(),nm=S.nameAr||S.name||D.set.shop||'',iso=new Date(r.t).toISOString().replace(/\.\d+Z$/,'Z');
+  const tlv=zatcaTLV(nm,S.vat||'',iso,r2(r.total).toFixed(2),r2(r.vat).toFixed(2));
+  const no=isCN?r.scn:r.sno,ttlE=isCN?'Credit Note':'Simplified Tax Invoice',ttlA=isCN?'إشعار دائن':'فاتورة ضريبية مبسطة';
+  const th='style="background:#eee;border:1px solid #888;padding:4px"',td='style="border:1px solid #888;padding:4px"';
+  const rows=r.items.map((i,k)=>`<tr><td ${td}>${k+1}</td><td ${td}>${esc(i.name)}${i.code?'<br><span style="font-family:monospace;font-size:10px">'+esc(i.code)+'</span>':''}</td><td ${td}>${i.qty}</td><td ${td}>${r2(i.price).toFixed(2)}</td><td ${td}>${r2(i.lt).toFixed(2)}</td></tr>`).join('');
+  const L=(e,a)=>`<span>${e}</span> / <span dir="rtl" style="color:#444">${a}</span>`;
+  return `<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(S.name||D.set.shop||'')}</h2><div style="font-size:11px">${esc(S.addr||'')}</div></div><div dir="rtl" style="text-align:right"><h2 style="margin:0">${esc(S.nameAr||'')}</h2><div style="font-size:11px">${esc(S.addrAr||'')}</div></div></div>
+  <div style="text-align:center;margin:8px 0;border-top:2px solid #000;border-bottom:2px solid #000;padding:4px"><b style="font-size:15px">${ttlE}</b> &nbsp; <b dir="rtl" style="font-size:15px">${ttlA}</b></div>
+  <div style="display:flex;justify-content:space-between"><div>${L('Invoice No','رقم الفاتورة')}: <b>${esc(no)}</b>${isCN?'<br>'+L('Ref. Invoice','الفاتورة الأصلية')+': <b>'+esc(r.sno)+'</b>':''}<br>${L('Date','التاريخ')}: <b>${new Date(r.t).toLocaleString('en-GB')}</b>${r.cname?'<br>'+L('Cashier','الكاشير')+': '+esc(r.cname):''}</div>
+  <div style="text-align:right">${L('VAT No','الرقم الضريبي')}: <b>${esc(S.vat||'')}</b>${S.cr?'<br>'+L('CR No','السجل التجاري')+': '+esc(S.cr):''}${r.cust?'<br>'+L('Customer','العميل')+': '+esc(r.cust):''}</div></div>
+  <table style="border-collapse:collapse;width:100%;margin-top:8px"><tr><th ${th}>#</th><th ${th}>${L('Item','الصنف')}</th><th ${th}>${L('Qty','الكمية')}</th><th ${th}>${L('Price','السعر')}</th><th ${th}>${L('Total','المجموع')}</th></tr>${rows}</table>
+  <div style="margin-top:8px;margin-left:auto;width:75%">
+  ${r.disc?`<div style="display:flex;justify-content:space-between"><span>${L('Discount','الخصم')}</span><span>-${r2(r.disc).toFixed(2)}</span></div>`:''}
+  <div style="display:flex;justify-content:space-between"><span>${L('Total (excl. VAT)','الإجمالي بدون الضريبة')}</span><span>${r2(r.net).toFixed(2)}</span></div>
+  <div style="display:flex;justify-content:space-between"><span>${L('VAT '+r.rate+'%','ضريبة القيمة المضافة')}</span><span>${r2(r.vat).toFixed(2)}</span></div>
+  <div style="display:flex;justify-content:space-between;font-size:15px;border-top:1px solid #000;margin-top:3px;padding-top:3px"><b>${L('Total (incl. VAT)','الإجمالي شامل الضريبة')}</b><b>SAR ${r2(r.total).toFixed(2)}</b></div></div>
+  ${r.method?`<div>${L('Payment','الدفع')}: ${esc(({cash:'Cash / نقدا',card:'Card / بطاقة',due:'Credit / آجل'})[r.method]||r.method)}</div>`:''}
+  <div style="text-align:center">${saQrHtml(tlv,3)}<div style="font-size:9px;color:#555">ZATCA QR</div></div></div>`;
+}
+
 function cnNew(){D.cashCn=(D.cashCn||0)+1;return 'CN'+pad(D.cashCn)}
 function cnFix(){(D.cashLog||[]).slice().reverse().forEach(l=>{if(!l.cn)l.cn=cnNew()})}
 function cashCnPrint(i){
@@ -419,12 +568,15 @@ async function cashImport(manual){
         if((+x.at||0)>(D.cashLast[c.uid]||0))D.cashLast[c.uid]=+x.at;
         if(x.void&&x.ret){
           D.cashVoid=D.cashVoid||{};if(D.cashVoid[k])continue;D.cashVoid[k]=1;
-          const o=D.sales.find(z=>z.ck===x.void);if(o&&cashPart(c,o,x))n++;
+          const o=D.sales.find(z=>z.ck===x.void);if(o&&(o.sa?saPartSA(c,o,x):cashPart(c,o,x)))n++;
           continue;
         }
         if(x.void){
           D.cashVoid=D.cashVoid||{};if(D.cashVoid[x.void])continue;D.cashVoid[x.void]=1;
           const o=D.sales.find(z=>z.ck===x.void);
+          if(o&&o.sa){const cn=saCreditNote(o,null,+x.at||Date.now(),{cname:c.name,br:c.br,id:o.id});
+            if(cn){D.cashLog=D.cashLog||[];D.cashLog.unshift({cn:cnNew(),scn:cn.scn,t:cn.t,cname:c.name,cuser:c.user,no:x.no||'',id:o.id,total:cn.total,cur:'SAR',li:cn.items.map(i=>({n:i.name,c:i.code,q:i.qty,v:i.lt}))})}
+            docReverse('sale',o);n++;continue}
           D.cashLog=D.cashLog||[];D.cashLog.unshift({cn:cnNew(),t:+x.at||Date.now(),cname:c.name,cuser:c.user,no:x.no||'',id:o?o.id:'',total:+x.total||0,li:(o?o.items:x.items||[]).map(i=>({n:String(i.name||i.n||'').replace(/ — .*$/,''),c:i.code||(P(+i.pid)||{}).code||'',q:+i.qty,v:r2((+i.qty||0)*(+i.price||0))}))});
           if(o){docReverse('sale',o);n++}
           continue;
@@ -511,6 +663,12 @@ function cashRepCancel(){
   <hr><b>মোট ক্যানসেল / ফেরত: ${tk(sum(rows,r=>+r[1].v||0))}</b></div>`;
   printArea(h,'cashier-cancels');
 }
+function ctySet(i,v){D.cfg.cty=D.cfg.cty||{};D.cfg.cty[brs()[i]]=v;sv();render();toast('✅ সেভ — ক্যাশিয়ার অ্যাপে ☁️ পাবলিশ হলে কার্যকর হবে');cloudPush&&cloudPush(true)}
+function saveSa(){
+  const o=saCfg();['name','nameAr','vat','cr','addr','addrAr','rate'].forEach(k=>{o[k]=($('#sa_'+k).value||'').trim()});
+  o.rate=+o.rate||15;if(o.vat&&!/^\d{15}$/.test(o.vat))return toast('VAT নম্বর ১৫ ডিজিটের হতে হবে');
+  D.set.sa=o;D.set.fx=+$('#sa_fx').value>0?+$('#sa_fx').value:32;sv();toast('✅ Saudi সেটিংস সেভ হয়েছে');cloudPush&&cloudPush(true);
+}
 function cashLink(){return location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/,'')+'cashier.html'}
 function vCash(){
   const C=D.cash||[],d0=sod(Date.now()),m0=new Date(new Date().getFullYear(),new Date().getMonth(),1).getTime();
@@ -523,7 +681,7 @@ function vCash(){
   <div class="row" style="margin-top:6px"><input class="inp" id="cs_pin" placeholder="নতুন পিন (৪+ অক্ষর)"><button class="btn sm ok fx" style="width:auto" onclick="cashPinSave()">সেভ</button></div></div>
   <div class="card"><b>🧾 ক্যাশিয়ারের বিল ও ইনভয়েস</b>
   <div class="row"><div><label>ক্যাশিয়ার</label><select class="inp" id="rp_c" onchange="CSF=this.value;render()"><option value="">সবাই</option>${C.map(c=>`<option value="${esc(c.user)}" ${CSF===c.user?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div><div><label>সময়</label><select class="inp" id="rp_p" onchange="CSP=this.value;render()">${[['td','আজ'],['yd','গতকাল'],['mo','এই মাস'],['all','সব']].map(o=>`<option value="${o[0]}" ${CSP===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div></div>
-  ${(()=>{const B=D.sales.filter(x=>x.cashier&&(!CSF||x.cashier===CSF)&&cashFilt(x.t));return `<div class="tot" style="margin-top:6px"><span>${bn(B.length)}টি বিল</span><b>${tk(sum(B,x=>x.total))}</b></div>`+(B.slice(0,100).map(x=>`<div class="ci"><div class="m"><b>#${esc(x.id)}</b> <small style="color:var(--mut)">${esc(x.cno||'')}</small><br><small style="color:var(--mut)">${fdt(x.t)} · ${esc(x.cname||'')} · ${esc(MET[x.method]||x.method)}</small></div><b>${tk(x.total)}</b><button class="btn sm" style="width:auto" onclick="docPrint('sale','${esc(x.id)}')">🖨️ ইনভয়েস</button></div>`).join('')||'<div class="empty" style="padding:12px">এই সময়ে কোনো বিল নেই</div>')})()}
+  ${(()=>{const B=D.sales.filter(x=>x.cashier&&(!CSF||x.cashier===CSF)&&cashFilt(x.t));return `<div class="tot" style="margin-top:6px"><span>${bn(B.length)}টি বিল</span><b>${tk(sum(B,x=>x.total))}</b></div>`+(B.slice(0,100).map(x=>`<div class="ci"><div class="m"><b>#${esc(x.id)}</b> <small style="color:var(--mut)">${esc(x.cno||'')}</small><br><small style="color:var(--mut)">${fdt(x.t)} · ${esc(x.cname||'')} · ${esc(MET[x.method]||x.method)}</small></div><b>${x.sa?sar(x.sa.total):tk(x.total)}</b><button class="btn sm" style="width:auto" onclick="docPrint('sale','${esc(x.id)}')">🖨️ ইনভয়েস</button></div>`).join('')||'<div class="empty" style="padding:12px">এই সময়ে কোনো বিল নেই</div>')})()}
   <details style="margin-top:8px"><summary style="color:var(--mut)">সারসংক্ষেপ রিপোর্ট / পুরনো রেকর্ড</summary><button class="btn g sm" style="margin-top:6px" onclick="cashBackfill(true)">♻️ পুরনো ক্যানসেলের পণ্য আনুন</button> <button class="btn g sm" style="margin-top:6px" onclick="cashRepSales()">🧾 বিক্রয় রিপোর্ট</button> <button class="btn g sm" onclick="cashRepCancel()">❌ ক্যানসেল রিপোর্ট</button></details></div>
   ${C.map((c,i)=>{const S=D.sales.filter(s=>s.cashier===c.user),td=S.filter(s=>s.t>=d0),mo=S.filter(s=>s.t>=m0);
     return `<div class="card" style="${c.active===false?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${esc(c.name)}</b><span class="pill">${c.active===false?'বন্ধ':'চালু'}</span></div>
@@ -534,8 +692,9 @@ function vCash(){
   ${D.sales.some(x=>x.cashier)?`<div class="card"><b>🧾 ক্যাশিয়ারের বিক্রি (সাম্প্রতিক)</b>${D.sales.filter(x=>x.cashier).slice(0,40).map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--bd)"><small style="color:var(--mut)">${fdt(x.t)} · ${esc(x.cname||x.cashier)} · ${esc(MLAB[x.method]||x.method)}</small>
   ${x.items.map(i=>`<div class="tot"><span>${esc(String(i.name).replace(/ — .*$/,''))}${i.code?'<br><b style="font-family:monospace;letter-spacing:1px">'+esc(i.code)+'</b>':''} <small>× ${bn(i.qty)}</small></span><span>${tk(i.qty*i.price)}</span></div>`).join('')}
   <div class="tot"><b>মোট${x.disc?' (ডিসকাউন্ট −'+bn(x.disc)+')':''}</b><b>${tk(x.total)}</b></div><button class="ib" onclick="receipt('${x.id}')">🖨️</button></div>`).join('')}</div>`:''}
-  ${(()=>{const L=(D.cashLog||[]).map((l,ix)=>[l,ix]).filter(([l])=>(!CSF||l.cuser===CSF||(!l.cuser&&(C.find(c=>c.name===l.cname)||{}).user===CSF))&&cashFilt(l.t));return L.length?`<div class="card"><b>❌ ক্যানসেল / ফেরত ইনভয়েস (${bn(L.length)}টি)</b>${L.slice(0,100).map(([l,ix])=>`<div style="padding:6px 0;border-bottom:1px solid var(--bd)"><div class="row" style="justify-content:space-between"><span><b>${esc(l.cn||'')}</b> <small style="color:var(--mut)">${fdt(l.t)} · ${esc(l.cname)}${l.part?' · আংশিক ফেরত':' · পুরো বিল'}</small></span><button class="btn sm" style="width:auto;flex:0 0 auto" onclick="cashCnPrint(${ix})">🖨️ ইনভয়েস</button></div>
-  ${(l.li&&l.li.length?l.li:[{n:'বিল '+(l.no||''),c:'',q:'',v:l.total}]).map(i=>`<div class="tot"><span>${esc(i.n)}${i.c?'<br><b style="font-family:monospace;letter-spacing:1px">'+esc(i.c)+'</b>':''}${i.q!==''?' <small>× '+bn(i.q)+'</small>':''}</span><span>${tk(i.v)}</span></div>`).join('')}</div>`).join('')}</div>`:''})()}
+  ${(()=>{const L=(D.cashLog||[]).map((l,ix)=>[l,ix]).filter(([l])=>(!CSF||l.cuser===CSF||(!l.cuser&&(C.find(c=>c.name===l.cname)||{}).user===CSF))&&cashFilt(l.t));return L.length?`<div class="card"><b>❌ ক্যানসেল / ফেরত ইনভয়েস (${bn(L.length)}টি)</b>${L.slice(0,100).map(([l,ix])=>`<div style="padding:6px 0;border-bottom:1px solid var(--bd)"><div class="row" style="justify-content:space-between"><span><b>${esc(l.scn||l.cn||'')}</b> <small style="color:var(--mut)">${fdt(l.t)} · ${esc(l.cname)}${l.part?' · আংশিক ফেরত':' · পুরো বিল'}</small></span><button class="btn sm" style="width:auto;flex:0 0 auto" onclick="${l.scn?`docPrint('sacn','${esc(l.scn)}')`:`cashCnPrint(${ix})`}">🖨️ ইনভয়েস</button></div>
+  ${(l.li&&l.li.length?l.li:[{n:'বিল '+(l.no||''),c:'',q:'',v:l.total}]).map(i=>`<div class="tot"><span>${esc(i.n)}${i.c?'<br><b style="font-family:monospace;letter-spacing:1px">'+esc(i.c)+'</b>':''}${i.q!==''?' <small>× '+bn(i.q)+'</small>':''}</span><span>${l.cur==='SAR'?sar(i.v):tk(i.v)}</span></div>`).join('')}</div>`).join('')}</div>`:''})()}
+  ${(()=>{const I=(D.saInv||[]).filter(r=>(!CSF||(D.cash.find(c=>c.user===CSF)||{}).name===r.cname)&&cashFilt(r.t)).slice().reverse();return I.length?`<div class="card"><b>🇸🇦 Saudi ZATCA ইনভয়েস আর্কাইভ (${bn(I.length)}টি)</b><br><small style="color:var(--mut)">এগুলো মুছে যায় না — বিল ক্যানসেল হলেও ইনভয়েস ও ক্রেডিট নোট থেকে যায়।</small>${I.slice(0,100).map(r=>`<div class="ci"><div class="m"><b>${esc(r.sno)}</b><br><small style="color:var(--mut)">${fdt(r.t)} · ${esc(r.cname||'')}${(D.saCn||[]).some(z=>z.sno===r.sno)?' · <b style="color:var(--bad)">ক্রেডিট নোট আছে</b>':''}</small></div><b>${sar(r.total)}</b><button class="btn sm" style="width:auto" onclick="docPrint('sainv','${esc(r.sno)}')">🖨️</button></div>`).join('')}</div>`:''})()}
   ${C.length<10?`<div class="card"><b>➕ নতুন ক্যাশিয়ার (${bn(C.length)}/১০)</b>
   <label>নাম</label><input class="inp" id="cs_n"><label>লগইন আইডি (ইংরেজি, যেমন rahim1)</label><input class="inp" id="cs_u" autocapitalize="none"><label>পাসওয়ার্ড (কমপক্ষে ৬)</label><input class="inp" id="cs_p"><label>ব্রাঞ্চ</label><select class="inp" id="cs_b">${brs().map(b=>`<option>${esc(b)}</option>`).join('')}</select>
   <button class="btn ok" style="margin-top:8px" onclick="cashAdd()">✓ তৈরি করুন</button></div>`:''}`;
@@ -639,6 +798,9 @@ const docHead=(t,no,dt)=>`<div style="display:flex;justify-content:space-between
 const docSign=()=>`<div style="display:flex;justify-content:space-between;margin-top:46px;font-size:11px"><span style="border-top:1px solid #000;padding-top:3px">প্রস্তুতকারী</span><span style="border-top:1px solid #000;padding-top:3px">যাচাইকারী</span><span style="border-top:1px solid #000;padding-top:3px">অনুমোদন / গ্রাহকের স্বাক্ষর</span></div>`;
 const docTbl=(cols,rows)=>`<table border="1" cellpadding="5" style="border-collapse:collapse;width:100%;margin-top:6px;font-size:12px"><tr>${cols.map(c=>`<th style="background:#eee">${c}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
 function docHtml(kind,id){
+  if(kind==='sainv'){const r=(D.saInv||[]).find(x=>x.sno===id);return r?saDocHtml(r,false):''}
+  if(kind==='sacn'){const r=(D.saCn||[]).find(x=>x.scn===id);if(!r)return '';const inv=(D.saInv||[]).find(x=>x.sno===r.sno)||{};return saDocHtml(Object.assign({},r,{cust:inv.cust,cname:r.cname||inv.cname}),true)}
+  if(kind==='sale'){const q=D.sales.find(x=>x.id===id);if(q&&q.sa&&(D.saInv||[]).some(z=>z.sno===q.sa.sno))return saDocHtml(D.saInv.find(z=>z.sno===q.sa.sno),false)}
   const bcl=i=>i.code?`<br><span style="font-family:monospace;font-size:10px">${esc(i.code)}</span>`:'';
   const W=b=>`<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">${b}</div>`;
   if(kind==='sale'){const s=D.sales.find(x=>x.id===id);if(!s)return '';
@@ -673,6 +835,7 @@ function docBlock(k,d){
   if(k==='journal'){if(d.src!=='manual')return 'এটা অটো এন্ট্রি — যে বিল/রিসিপ্ট থেকে এসেছে সেটা মুছুন';if(lockedJids().has(d.id))return '🔒 ভাউচার লক করা'}
   if(perClosed(d.t))return '🔒 এই মাস ক্লোজ করা — আগে Open Periods করুন';
   if(k==='sale'){
+    if(d.sa)return '🇸🇦 Saudi ZATCA ইনভয়েস — মুছা/এডিট করা যাবে না। ক্রেডিট নোট (ক্যাশিয়ার ক্যানসেল বা Sales Return) করুন';
     if(d.items.some(i=>i.ret>0)||d.crAdj)return 'এই বিলে ফেরত (ক্রেডিট নোট) হয়েছে — মুছা/এডিট করা যাবে না';
     if(d.method==='due'&&(d.paidAmt||0)>0.005)return 'বাকির বিলে টাকা আদায় হয়েছে — আগে ওই আদায় ভাউচার মুছুন';
   }
@@ -954,7 +1117,7 @@ function migrate(){
   d.purchases.forEach(x=>{if(typeof x.vat==='string'){x.vno=x.vat;x.vat=r2((x.items||[]).reduce((a,i)=>a+(+i.vat||0),0))}});
   d.jseq=d.jseq||0;d.pseq=d.pseq||0;
   d.st=Object.assign({seq:{},closed:[],docs:[],xf:[],po:[],cats:[],bprice:{},bbc:{},plog:[],reps:[],targets:{},eod:[],open:{status:'draft',lines:{}},sheets:[]},d.st||{});
-  d.cash=d.cash||[];d.cashLast=d.cashLast||{};d.cashVoid=d.cashVoid||{};d.cashLog=d.cashLog||[];cnFix();
+  d.cash=d.cash||[];d.cashLast=d.cashLast||{};d.cfg.cty=d.cfg.cty||{};d.saInv=d.saInv||[];d.saCn=d.saCn||[];if(d.set&&d.set.fx===undefined)d.set.fx=32;d.cashVoid=d.cashVoid||{};d.cashLog=d.cashLog||[];cnFix();
   if(!d.st.br5&&d.cfg&&d.cfg.cc){d.st.br5=1;['Branch 1','Branch 2','Branch 3','Branch 4','Branch 5'].forEach(n=>{if(!d.cfg.cc.includes(n))d.cfg.cc.push(n)})}
   d.nseq=Object.assign({dn:0,cn:0},d.nseq||{});d.vseq=Object.assign({rv:0,pv:0,rrv:0,rpv:0},d.vseq||{});
   d.products.forEach(p=>{if(!p.tax)p.tax=d.cfg.defTax;if(p.sub===undefined)p.sub=SUBMAP[p.name]||''});
@@ -2868,6 +3031,14 @@ function vSet(){
   <label>কুপনের শেষ তারিখ</label><input class="inp" id="s_end" type="datetime-local" value="${new Date(s.offerEnd-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16)}">
   ${f('delivery','ডেলিভারি চার্জ','number')}${f('freeAbove','ফ্রি ডেলিভারি (এর উপরে)','number')}${f('ai','ChatGPT Worker URL (ঐচ্ছিক)')}${f('autoCancelH','অনলাইন পেমেন্ট অর্ডার কত ঘণ্টায় কনফার্ম না হলে অটো ক্যানসেল (০ = বন্ধ)','number')}${f('pass','অ্যাডমিন পাসওয়ার্ড')}
   <button class="btn" style="margin-top:12px" onclick="saveSet()">সেভ করুন</button></div>
+  ${(()=>{const S=saCfg(),g=(k,l,ph)=>`<label>${l}</label><input class="inp" id="sa_${k}" value="${esc(S[k]??'')}" placeholder="${ph||''}">`;
+  return `<div class="card"><b>🌍 দেশ ও Saudi (ZATCA) সেটিংস</b><br><small style="color:var(--mut)">প্রতিটি ব্রাঞ্চ কোন দেশের তা ঠিক করুন। 🇸🇦 ব্রাঞ্চের বিক্রি SAR + ১৫% VAT + আরবি/ইংরেজি ইনভয়েস + ZATCA QR এ হবে। হিসাবের খাতা ৳ তে মেলানো থাকে (নিচের রেট দিয়ে)।</small>
+  ${brs().map((b,i)=>`<div class="row" style="margin-top:6px"><span style="flex:1.4">${esc(b)}</span><select class="inp" style="flex:1" onchange="ctySet(${i},this.value)"><option value="BD" ${isSA(b)?'':'selected'}>🇧🇩 Bangladesh</option><option value="SA" ${isSA(b)?'selected':''}>🇸🇦 Saudi</option></select></div>`).join('')}
+  <label>১ SAR = কত ৳ (হিসাবের জন্য)</label><input class="inp" id="sa_fx" type="number" step="0.01" value="${esc(D.set.fx||32)}">
+  <b style="display:block;margin-top:10px">🇸🇦 Saudi দোকানের তথ্য (ইনভয়েসে ও QR এ যাবে)</b>
+  ${g('name','দোকানের নাম (English)')}${g('nameAr','اسم المنشأة (আরবি নাম)','مؤسسة ...')}${g('vat','VAT নম্বর (১৫ ডিজিট)','3xxxxxxxxxxxxx3')}${g('cr','CR নম্বর (ঐচ্ছিক)')}${g('addr','Address (English)')}${g('addrAr','العنوان (আরবি ঠিকানা)')}${g('rate','VAT % (সাধারণত ১৫)')}
+  <button class="btn ok" style="margin-top:10px" onclick="saveSa()">সেভ</button>
+  <small style="color:var(--mut)">⚠️ Saudi ব্রাঞ্চের দাম Items → Branch Price এ SAR এ দিন। না দিলে ৳ দাম ÷ রেট ধরা হবে।</small></div>`})()}
   <div class="card"><b>💾 ব্যাকআপ</b><br><small style="color:var(--mut)">ক্লাউড চালু থাকলে ডাটা অনলাইনে সেভ হয়। তবু মাসে একবার ব্যাকআপ ফাইল রাখুন।</small>
   <div class="row" style="margin-top:8px"><button class="btn g" onclick="bkNow()">⬇️ ব্যাকআপ নিন</button><button class="btn g" onclick="$('#rf').click()">⬆️ রিস্টোর</button></div>
   <input type="file" id="rf" accept=".json" style="display:none" onchange="restore(this.files[0])"></div>

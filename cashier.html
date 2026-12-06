@@ -34,9 +34,77 @@ nav button{flex:1;padding:12px 4px;border:0;background:none;font-size:13px;color
 <div id="app"></div><div id="modal"></div><div id="modal2"></div>
 <script>
 const $=s=>document.querySelector(s),LS=localStorage;
-const bn=n=>String(n).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]);
+const isSA=()=>!!(typeof CAT!=='undefined'&&CAT&&typeof ME!=='undefined'&&ME&&CAT.cty&&CAT.cty[ME.br]==='SA');
+const bn=n=>isSA()?String(n):String(n).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]);
+/* minimal QR encoder (byte mode, ECC L, v1-15) -> SVG */
+const QR=(function(){
+const CW=[0,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22],BL=[0,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6];
+const EXP=new Array(512),LOG=new Array(256);
+(function(){let x=1;for(let i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=0x11d}for(let i=255;i<512;i++)EXP[i]=EXP[i-255]})();
+const mul=(a,b)=>a&&b?EXP[LOG[a]+LOG[b]]:0;
+function rsGen(n){let r=[1];for(let i=0;i<n;i++){const nr=new Array(r.length+1).fill(0);for(let j=0;j<r.length;j++){nr[j]^=r[j];nr[j+1]^=mul(r[j],EXP[i])}r=nr}return r}
+function rsRem(data,n){const g=rsGen(n),res=new Array(n).fill(0);for(const b of data){const f=b^res.shift();res.push(0);for(let i=0;i<n;i++)res[i]^=mul(g[i+1],f)}return res}
+function raw(v){let r=(16*v+128)*v+64;if(v>=2){const a=Math.floor(v/7)+2;r-=(25*a-10)*a-55;if(v>=7)r-=36}return r}
+function alignPos(v){if(v===1)return[];const n=Math.floor(v/7)+2,size=v*4+17,step=Math.ceil((v*4+4)/(n*2-2))*2,r=[6];for(let p=size-7;r.length<n;p-=step)r.splice(1,0,p);return r}
+function encode(text){
+  const bytes=Array.from(new TextEncoder().encode(text));
+  let v=1;for(;v<=15;v++){const cap=Math.floor(raw(v)/8)-CW[v]*BL[v];if(4+8+bytes.length*8<=cap*8)break}
+  if(v>15)throw new Error('QR too long');
+  const nd=Math.floor(raw(v)/8)-CW[v]*BL[v],bits=[];
+  const put=(val,len)=>{for(let i=len-1;i>=0;i--)bits.push((val>>>i)&1)};
+  put(4,4);put(bytes.length,v<10?8:16);bytes.forEach(b=>put(b,8));
+  put(0,Math.min(4,nd*8-bits.length));while(bits.length%8)bits.push(0);
+  const cw=[];for(let i=0;i<bits.length;i+=8){let b=0;for(let j=0;j<8;j++)b=b<<1|bits[i+j];cw.push(b)}
+  for(let p=0xEC;cw.length<nd;p^=0xEC^0x11)cw.push(p);
+  const nb=BL[v],ec=CW[v],tot=Math.floor(raw(v)/8),sh=nb-tot%nb,sl=Math.floor(tot/nb),blocks=[];
+  for(let i=0,k=0;i<nb;i++){const len=sl-ec+(i<sh?0:1),d=cw.slice(k,k+len);k+=len;blocks.push({d,e:rsRem(d,ec)})}
+  const all=[];for(let i=0;i<blocks[blocks.length-1].d.length;i++)blocks.forEach(b=>{if(i<b.d.length)all.push(b.d[i])});
+  for(let i=0;i<ec;i++)blocks.forEach(b=>all.push(b.e[i]));
+  const size=v*4+17,M=[],F=[];for(let i=0;i<size;i++){M.push(new Array(size).fill(false));F.push(new Array(size).fill(false))}
+  const set=(x,y,d)=>{M[y][x]=d;F[y][x]=true};
+  for(let i=0;i<size;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+  const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.max(Math.abs(dx),Math.abs(dy)),x=cx+dx,y=cy+dy;if(x>=0&&x<size&&y>=0&&y<size)set(x,y,d!==2&&d!==4)}};
+  finder(3,3);finder(size-4,3);finder(3,size-4);
+  const ap=alignPos(v);ap.forEach((ax,i)=>ap.forEach((ay,j)=>{if((i===0&&j===0)||(i===0&&j===ap.length-1)||(i===ap.length-1&&j===0))return;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(ax+dx,ay+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)}));
+  const fmt=(mask)=>{const data=1<<3|mask;let r=data;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);const b=(data<<10|r)^0x5412,g=i=>((b>>>i)&1)!==0;
+    for(let i=0;i<=5;i++)set(8,i,g(i));set(8,7,g(6));set(8,8,g(7));set(7,8,g(8));for(let i=9;i<15;i++)set(14-i,8,g(i));
+    for(let i=0;i<8;i++)set(size-1-i,8,g(i));for(let i=8;i<15;i++)set(8,size-15+i,g(i));set(8,size-8,true)};
+  fmt(0);
+  if(v>=7){let r=v;for(let i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1F25);const b=v<<12|r;for(let i=0;i<18;i++){const bit=((b>>>i)&1)!==0,a=size-11+i%3,c=Math.floor(i/3);set(a,c,bit);set(c,a,bit)}}
+  // place data
+  const bitsAll=[];all.forEach(b=>{for(let i=7;i>=0;i--)bitsAll.push((b>>>i)&1)});
+  let bi=0;const base=M.map(r=>r.slice());
+  for(let right=size-1;right>=1;right-=2){if(right===6)right=5;for(let vert=0;vert<size;vert++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?size-1-vert:vert;if(!F[y][x]&&bi<bitsAll.length){base[y][x]=bitsAll[bi]===1;bi++}}}
+  const masks=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,(x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+  function penalty(g){let p=0;const n=size;
+    for(let y=0;y<n;y++){let run=1;for(let x=1;x<n;x++){if(g[y][x]===g[y][x-1]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(let x=0;x<n;x++){let run=1;for(let y=1;y<n;y++){if(g[y][x]===g[y-1][x]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const c=g[y][x];if(c===g[y][x+1]&&c===g[y+1][x]&&c===g[y+1][x+1])p+=3}
+    const pat=[1,0,1,1,1,0,1,0,0,0,0],pr=pat.slice().reverse();
+    const chk=(arr)=>{let c=0;for(let i=0;i+11<=arr.length;i++){let a=true,b=true;for(let k=0;k<11;k++){if(arr[i+k]!==pat[k])a=false;if(arr[i+k]!==pr[k])b=false}if(a||b)c++}return c};
+    for(let y=0;y<n;y++)p+=chk(g[y].map(Number))*40;for(let x=0;x<n;x++)p+=chk(g.map(r=>Number(r[x])))*40;
+    let dark=0;g.forEach(r=>r.forEach(c=>{if(c)dark++}));p+=Math.floor(Math.abs(dark*20-n*n*10)/(n*n))*10;return p}
+  let best=null,bestP=1e9,bestM=0;
+  for(let m=0;m<8;m++){const g=base.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!F[y][x]&&masks[m](x,y))g[y][x]=!g[y][x];
+    // apply format for this mask onto g
+    const save=M.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)M[y][x]=g[y][x];fmt(m);const gg=M.map(r=>r.slice());for(let y=0;y<size;y++)for(let x=0;x<size;x++)M[y][x]=save[y][x];
+    const p=penalty(gg);if(p<bestP){bestP=p;best=gg;bestM=m}}
+  return best;
+}
+function svg(text,px){const g=encode(text),n=g.length,q=4,s=px||4;let d='';
+  for(let y=0;y<n;y++){let x=0;while(x<n){if(g[y][x]){let e=x;while(e<n&&g[y][e])e++;d+=`M${x+q},${y+q}h${e-x}v1h${-(e-x)}z`;x=e}else x++}}
+  const w=(n+q*2);return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${w}" width="${w*s}" height="${w*s}" shape-rendering="crispEdges"><rect width="${w}" height="${w}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`}
+return{svg,encode};
+})();
+/* ZATCA TLV base64 */
+function zatcaTLV(seller,vat,iso,total,vatAmt){
+  const enc=new TextEncoder(),parts=[seller,vat,iso,String(total),String(vatAmt)];let out=[];
+  parts.forEach((t,i)=>{const b=Array.from(enc.encode(t));out.push(i+1,b.length,...b)});
+  let s='';out.forEach(b=>s+=String.fromCharCode(b));return btoa(s);
+}
+
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const r2=x=>Math.round((+x||0)*100)/100,tk=n=>'৳'+bn(r2(n)),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+const r2=x=>Math.round((+x||0)*100)/100,tk=n=>isSA()?'SAR '+(Math.round((+n||0)*100)/100).toFixed(2):'৳'+bn(r2(n)),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const jget=(k,d)=>{try{const v=JSON.parse(LS.getItem(k));return v==null?d:v}catch(e){return d}};
 const jset=(k,v)=>{try{LS.setItem(k,JSON.stringify(v))}catch(e){}};
 const fdt=t=>new Date(t).toLocaleString('bn-BD',{dateStyle:'short',timeStyle:'short'});
@@ -133,8 +201,18 @@ async function flush(){
   }catch(e){online=false;if(e.fatal)logout(true)}
   busy=false;hdr();if(tabN==='today')render();
 }
+function rcptSA(s){
+  const S=CAT.sa||{},rate=+S.rate||15,vat=r2(s.total*rate/(100+rate)),net=r2(s.total-vat),iso=new Date(s.t).toISOString().replace(/\.\d+Z$/,'Z');
+  const qr=QR.svg(zatcaTLV(S.nameAr||S.name||'',S.vat||'',iso,r2(s.total).toFixed(2),vat.toFixed(2)),3);
+  const m={cash:'Cash / نقدا',card:'Card / بطاقة',due:'Credit / آجل'};
+  const h=`<div class="rcpt" id="rc"><div style="text-align:center"><b>${esc(S.name||'')}</b><br><b dir="rtl">${esc(S.nameAr||'')}</b>${S.addr?'<br>'+esc(S.addr):''}<br>VAT No / الرقم الضريبي: ${esc(S.vat||'')}${S.cr?'<br>CR: '+esc(S.cr):''}<hr><b>Simplified Tax Invoice</b><br><b dir="rtl">فاتورة ضريبية مبسطة</b><br>No: ${esc(s.no)}<br>${new Date(s.t).toLocaleString('en-GB')}<br>Cashier: ${esc(s.name)}</div><hr>
+  ${s.items.map(i=>`<div>${esc(i.n)}${i.un?' — '+i.uq+' '+esc(i.un)+' (×'+i.f+')':''}</div><div class="r"><span>${i.qty} × ${r2(i.price).toFixed(2)}</span><span>${r2(i.qty*i.price).toFixed(2)}</span></div>`).join('')}<hr>
+  ${s.disc?`<div class="r"><span>Discount / الخصم</span><span>-${r2(s.disc).toFixed(2)}</span></div>`:''}<div class="r"><span>Total excl. VAT / بدون الضريبة</span><span>${net.toFixed(2)}</span></div><div class="r"><span>VAT ${rate}% / الضريبة</span><span>${vat.toFixed(2)}</span></div><div class="r"><b>Total / الإجمالي</b><b>SAR ${r2(s.total).toFixed(2)}</b></div><div class="r"><span>Payment / الدفع</span><span>${m[s.method]||s.method}</span></div>${s.cust?`<div class="r"><span>Customer</span><span>${esc(s.cust)}</span></div>`:''}<hr><div style="text-align:center">${qr}<br>Thank you / شكراً لزيارتكم</div></div>`;
+  return h;
+}
 function rcpt(k){
-  const s=SL.find(x=>x.k===k);if(!s)return;const m={cash:'নগদ',bkash:'bKash',nagad:'Nagad',card:'কার্ড',due:'বাকি'};
+  const s=SL.find(x=>x.k===k);if(!s)return;
+  if(isSA()){$('#modal').innerHTML=`<div class="mask" onclick="if(event.target===this)closeM()"><div class="sheet"><div style="background:#fff;padding:6px">${rcptSA(s)}</div><div class="row" style="margin-top:12px"><button class="btn" onclick="window.print()">🖨️ Print</button><button class="btn ok" onclick="shareR('${s.k}')">📤 Share</button></div><button class="btn g" style="margin-top:8px" onclick="closeM()">Close</button></div></div>`;return}const m={cash:'নগদ',bkash:'bKash',nagad:'Nagad',card:'কার্ড',due:'বাকি'};
   const h=`<div class="rcpt" id="rc"><div style="text-align:center"><b>${esc(CAT?CAT.shop:'')}</b>${CAT&&CAT.addr?'<br>'+esc(CAT.addr):''}${CAT&&CAT.vat?'<br>VAT: '+esc(CAT.vat):''}<br>বিল ${esc(s.no)}<br>${fdt(s.t)}<br>ক্যাশিয়ার: ${esc(s.name)}</div><hr>
   ${s.items.map(i=>`<div>${esc(i.n)}${i.un?' — '+bn(i.uq)+' '+esc(i.un)+' (×'+bn(i.f)+')':''}</div><div class="r"><span>${bn(i.qty)} × ${bn(r2(i.price))}</span><span>${bn(r2(i.qty*i.price))}</span></div>`).join('')}<hr>
   ${s.disc?`<div class="r"><span>ডিসকাউন্ট</span><span>-${bn(s.disc)}</span></div>`:''}<div class="r"><b>মোট</b><b>${tk(s.total)}</b></div><div class="r"><span>পেমেন্ট</span><span>${m[s.method]||s.method}</span></div>${s.cust?`<div class="r"><span>কাস্টমার</span><span>${esc(s.cust)}</span></div>`:''}<hr><div style="text-align:center">ধন্যবাদ! আবার আসবেন 😊</div></div>`;
@@ -214,7 +292,7 @@ function hdr(){const h=$('#hd');if(h)h.innerHTML=hdHtml()}
 const hdHtml=()=>`<div style="flex:1"><b>${esc(ME.name)}</b><small>${esc(ME.br)}${Q.length?' · ⏳ '+bn(Q.length)+'টি পাঠানো বাকি':''}</small></div><span class="dot ${online?'':'off'}"></span><small>${online?'অনলাইন':'অফলাইন'}</small>`;
 function vSell(){
   const sb=sub(),disc=Math.min(+pay.disc||0,sb);
-  const ms=[['cash','নগদ'],['bkash','bKash'],['nagad','Nagad'],['card','কার্ড'],['due','বাকি']];
+  const ms=isSA()?[['cash','Cash / نقدا'],['card','Card / بطاقة'],['due','Credit / آجل']]:[['cash','নগদ'],['bkash','bKash'],['nagad','Nagad'],['card','কার্ড'],['due','বাকি']];
   return `<div class="card"><div class="row"><input class="inp" id="scan" enterkeyhint="go" autocomplete="off" placeholder="বারকোড স্ক্যান / নম্বর" onkeydown="scanKey(event)"><button class="btn ok fx" style="width:56px;padding:14px 0" onclick="scanBtn()">＋</button><button class="btn g fx" style="width:56px;padding:14px 0" onclick="cam()">📷</button></div>
   <input class="inp" style="margin-top:8px" placeholder="🔍 নাম দিয়ে খুঁজুন" value="${esc(srch)}" oninput="srchIn(this.value)"><div class="res" id="sr" style="${srch?'':'display:none'}">${srHtml()}</div></div>
   <div class="card">${cart.length?cart.map((c,i)=>`<div class="ci"><div class="m"><b>${esc(c.name)}</b>${c.un?` <span class="pill">${esc(c.un)} ×${bn(c.f)}</span>`:''}<br><input class="inp" type="number" inputmode="decimal" style="width:90px;padding:6px;margin-top:4px" value="${c.price}" onchange="price(${i},this.value)"></div><div class="q"><button onclick="qty(${i},-1)">−</button>${bn(c.qty)}<button onclick="qty(${i},1)">+</button></div></div>`).join(''):'<div style="text-align:center;color:var(--mut);padding:20px">বিল খালি — বারকোড স্ক্যান করুন</div>'}</div>
