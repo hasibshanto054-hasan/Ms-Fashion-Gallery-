@@ -28,6 +28,7 @@ header .sp{flex:1}
 .cd span{background:rgba(0,0,0,.25);border-radius:8px;padding:4px 8px;font-size:13px;text-align:center;min-width:46px}
 .search{width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--bd);background:var(--card);outline:0}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
+.chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .chip{white-space:nowrap;background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:7px 14px;font-size:13px;color:var(--tx)}
 .chip.on{background:linear-gradient(90deg,var(--pri),var(--pri2));color:#fff;border-color:transparent}
 .row{display:flex;gap:8px;align-items:center}
@@ -528,7 +529,7 @@ function cashCnPrint(i){
   const bc=c=>c?`<br><span style="font-family:monospace;font-size:10px">${esc(c)}</span>`:'';
   const h=`<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">${docHead('ক্যানসেল / ফেরত ইনভয়েস (Return Invoice)',l.cn,l.t)}ক্যাশিয়ার: <b>${esc(l.cname)}</b><br>মূল বিল: <b>#${esc(l.id||'—')}</b> ${l.no?'('+esc(l.no)+')':''}<br>ধরন: <b>${l.part?'আংশিক ফেরত':'পুরো বিল ক্যানসেল'}</b>
   ${docTbl(['#','পণ্য','পিস','টাকা'],li.map((i,k)=>[k+1,esc(i.n)+bc(i.c),i.q===''?'':i.q,r2(i.v)]))}
-  <div style="text-align:right;margin-top:8px"><b style="font-size:15px">মোট ফেরত / ক্যানসেল: ${tk(sum(li,i=>+i.v||0))}</b></div>${docSign()}</div>`;
+  <div style="text-align:right;margin-top:8px"><b style="font-size:15px">মোট ফেরত / ক্যানসেল: ${tk(sum(li,i=>+i.v||0))}</b></div>${docSign()}${qrBlock([D.set.shop,D.set.vat&&'VAT No: '+D.set.vat,'Return Invoice: '+l.cn,'Original Bill: '+(l.no||''),'Date: '+new Date(l.t).toISOString().slice(0,16).replace('T',' '),'Total: '+r2(sum(li,i=>+i.v||0))].filter(Boolean).join('\n'))}</div>`;
   printArea(h,'cancel-'+l.cn);
 }
 let CSF='',CSP='td';
@@ -797,12 +798,22 @@ function printView(){
 const docHead=(t,no,dt)=>`<div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${shopH()}</h2><b style="font-size:15px">${t}</b></div><div style="text-align:right">নং: <b>${esc(no)}</b><br>তারিখ: ${fdt(dt)}</div></div><hr>`;
 const docSign=()=>`<div style="display:flex;justify-content:space-between;margin-top:46px;font-size:11px"><span style="border-top:1px solid #000;padding-top:3px">প্রস্তুতকারী</span><span style="border-top:1px solid #000;padding-top:3px">যাচাইকারী</span><span style="border-top:1px solid #000;padding-top:3px">অনুমোদন / গ্রাহকের স্বাক্ষর</span></div>`;
 const docTbl=(cols,rows)=>`<table border="1" cellpadding="5" style="border-collapse:collapse;width:100%;margin-top:6px;font-size:12px"><tr>${cols.map(c=>`<th style="background:#eee">${c}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const qrSafe=t=>{t=String(t||'');for(const n of [400,260,160,90]){try{return saQrHtml(t.slice(0,n),3)}catch(e){}}return ''};
+const qrBlock=t=>{const q=qrSafe(t);return q?`<div style="text-align:center;margin-top:12px;page-break-inside:avoid">${q}<div style="font-size:9px;color:#555;margin-top:2px">স্ক্যান করুন / Scan to verify</div></div>`:''};
+function docQrText(kind,id){
+  const shop=D.set.shop||'',vat=D.set.vat||'';
+  if(kind==='sale'){const s=D.sales.find(x=>x.id===id);if(!s)return '';return [shop,vat&&'VAT No: '+vat,'Invoice: '+s.id,'Date: '+new Date(s.t).toISOString().slice(0,16).replace('T',' '),'Customer: '+(s.cust||'Walk-in'),'Total: '+r2(s.total),'VAT: '+r2(s.vat||0)].filter(Boolean).join('\n')}
+  if(kind==='purchase'){const p=D.purchases.find(x=>x.id===id);if(!p)return '';const sp=D.suppliers.find(x=>x.name===p.supplier)||{};return ['Purchase Receipt: '+p.id,'Supplier: '+(p.supplier||''),(p.vno||sp.vat)&&'Supplier VAT No: '+(p.vno||sp.vat),p.inv&&'Supplier Inv: '+p.inv,'Buyer: '+shop,vat&&'Buyer VAT No: '+vat,'Date: '+new Date(p.t).toISOString().slice(0,16).replace('T',' '),'Total: '+r2(p.total),'VAT: '+r2(sum(p.items||[p],i=>+i.vat||0))].filter(Boolean).join('\n')}
+  if(kind==='note'){const n=D.notes.find(x=>x.id===id);if(!n)return '';return [(n.kind==='debit'?'Purchase Return: ':'Credit Note: ')+n.id,'Supplier: '+(n.supplier||''),'Buyer: '+shop,vat&&'Buyer VAT No: '+vat,'Date: '+new Date(n.t).toISOString().slice(0,16).replace('T',' '),'Total: '+r2(sum(n.items||[n],i=>+i.total||0)),'VAT: '+r2(sum(n.items||[n],i=>+i.vat||0))].filter(Boolean).join('\n')}
+  if(kind==='journal'){const e=J(id);if(!e)return '';return [shop,'Voucher: '+e.no,'Date: '+new Date(e.t).toISOString().slice(0,10),'Amount: '+r2(sum(e.lines,l=>l.d)),(e.desc||'').slice(0,60)].filter(Boolean).join('\n')}
+  return '';
+}
 function docHtml(kind,id){
   if(kind==='sainv'){const r=(D.saInv||[]).find(x=>x.sno===id);return r?saDocHtml(r,false):''}
   if(kind==='sacn'){const r=(D.saCn||[]).find(x=>x.scn===id);if(!r)return '';const inv=(D.saInv||[]).find(x=>x.sno===r.sno)||{};return saDocHtml(Object.assign({},r,{cust:inv.cust,cname:r.cname||inv.cname}),true)}
   if(kind==='sale'){const q=D.sales.find(x=>x.id===id);if(q&&q.sa&&(D.saInv||[]).some(z=>z.sno===q.sa.sno))return saDocHtml(D.saInv.find(z=>z.sno===q.sa.sno),false)}
   const bcl=i=>i.code?`<br><span style="font-family:monospace;font-size:10px">${esc(i.code)}</span>`:'';
-  const W=b=>`<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">${b}</div>`;
+  const W=b=>`<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">${b}${qrBlock(docQrText(kind,id))}</div>`;
   if(kind==='sale'){const s=D.sales.find(x=>x.id===id);if(!s)return '';
     return W(docHead('ইনভয়েস / Sales Invoice',s.id,s.t)+`${s.cname?'ক্যাশিয়ার: '+esc(s.cname)+'<br>':''}কাস্টমার: <b>${esc(s.cust||'ওয়াক-ইন')}</b> ${esc(s.phone||'')}${s.addr?'<br>ঠিকানা: '+esc(s.addr):''}`+docTbl(['#','পণ্য','পিস','দাম','মোট'],s.items.map((i,k)=>[k+1,esc(i.name)+bcl(i),i.qty,r2(i.price),r2(i.qty*i.price)]))+
     `<div style="text-align:right;margin-top:8px">${s.disc?'ডিসকাউন্ট: -'+s.disc+'<br>':''}${s.fee?'ডেলিভারি: '+s.fee+'<br>':''}ভ্যাট (অন্তর্ভুক্ত): ${s.vat||0}<br><b style="font-size:15px">সর্বমোট: ${tk(s.total)}</b><br>পেমেন্ট: ${esc(MLAB[s.method]||s.method)}</div>`+docSign())}
@@ -1024,10 +1035,11 @@ const r2=x=>Math.round((+x||0)*100)/100;
 const pad=(n,w)=>String(n).padStart(w||5,'0');
 const ACC_DEF=[
  ['1010','নগদ ক্যাশ','asset'],['1020','বিকাশ / নগদ / ব্যাংক','asset'],['1021','Al Rajhi Bank','asset'],['1022','SNB Bank','asset'],['1023','STC Pay','asset'],['1100','কাস্টমার বাকি','asset'],['1200','ইনভেন্টরি (স্টক)','asset'],['1300','ভ্যাট ইনপুট (ক্রয়ে)','asset'],
- ['2010','সাপ্লায়ার দেনা','liability'],['2100','ভ্যাট আউটপুট (বিক্রয়ে)','liability'],
+ ['1400','স্থায়ী সম্পদ (Fixed Assets)','asset'],['1410','জমা অবচয় (Accumulated Depreciation)','asset'],['1500','কর্মচারী অগ্রিম','asset'],['1600','ভাড়া পাওনা (Rent Receivable)','asset'],['1700','জামানত দেওয়া (Deposits Paid)','asset'],
+ ['2010','সাপ্লায়ার দেনা','liability'],['2200','বেতন দেনা (Salary Payable)','liability'],['2300','ভাড়া দেনা (Rent Payable)','liability'],['2400','জামানত নেওয়া (Deposits Held)','liability'],['2100','ভ্যাট আউটপুট (বিক্রয়ে)','liability'],
  ['3000','মূলধন / ওপেনিং ইকুইটি','equity'],
- ['4000','বিক্রয় আয়','income'],['4100','ডেলিভারি আয়','income'],['4200','বিবিধ আয়','income'],
- ['5000','বিক্রিত পণ্যের ক্রয়মূল্য','expense'],['5100','দোকান ভাড়া','expense'],['5110','কর্মচারী বেতন','expense'],['5120','বিদ্যুৎ / ইন্টারনেট','expense'],['5130','পরিবহন / কুরিয়ার','expense'],['5140','মার্কেটিং / বিজ্ঞাপন','expense'],['5150','প্যাকেজিং','expense'],['5190','বিবিধ খরচ','expense'],['5200','ড্যামেজ / ক্ষতি','expense']
+ ['4000','বিক্রয় আয়','income'],['4100','ডেলিভারি আয়','income'],['4200','বিবিধ আয়','income'],['4300','ভাড়া আয় (Rental Income)','income'],
+ ['5000','বিক্রিত পণ্যের ক্রয়মূল্য','expense'],['5100','দোকান ভাড়া','expense'],['5110','কর্মচারী বেতন','expense'],['5120','বিদ্যুৎ / ইন্টারনেট','expense'],['5130','পরিবহন / কুরিয়ার','expense'],['5140','মার্কেটিং / বিজ্ঞাপন','expense'],['5150','প্যাকেজিং','expense'],['5160','অবচয় খরচ (Depreciation)','expense'],['5170','প্রপার্টি মেইনটেন্যান্স','expense'],['5190','বিবিধ খরচ','expense'],['5200','ড্যামেজ / ক্ষতি','expense']
 ];
 const ATYPE={asset:'সম্পদ',liability:'দায়',equity:'মূলধন',income:'আয়',expense:'ব্যয়'};
 const SUBMAP={'ফরমাল শার্ট':'ফরমাল','ক্যাজুয়াল চেক শার্ট':'ক্যাজুয়াল','ফুল স্লিভ অক্সফোর্ড শার্ট':'ফরমাল','জিন্স প্যান্ট':'ক্যাজুয়াল','চিনো প্যান্ট':'ক্যাজুয়াল','ফরমাল প্যান্ট':'ফরমাল','লং পাঞ্জাবি':'উৎসব','জামদানি শাড়ি':'শাড়ি','থ্রি-পিস সেট':'থ্রি-পিস','হিজাব সেট':'হিজাব','ডেনিম জ্যাকেট':'শীতের পোশাক','পোলো টি-শার্ট':'টি-শার্ট','কিডস ফ্রক':'ফ্রক','স্নিকার্স জুতা':'স্নিকার্স'};
@@ -1117,6 +1129,7 @@ function migrate(){
   d.purchases.forEach(x=>{if(typeof x.vat==='string'){x.vno=x.vat;x.vat=r2((x.items||[]).reduce((a,i)=>a+(+i.vat||0),0))}});
   d.jseq=d.jseq||0;d.pseq=d.pseq||0;
   d.st=Object.assign({seq:{},closed:[],docs:[],xf:[],po:[],cats:[],bprice:{},bbc:{},plog:[],reps:[],targets:{},eod:[],open:{status:'draft',lines:{}},sheets:[]},d.st||{});
+  d.pm=d.pm||[];d.fa=d.fa||[];d.faDep=d.faDep||[];d.pc=d.pc||[];d.pr=d.pr||[];d.emp=d.emp||[];d.att=d.att||{};d.pay=d.pay||[];d.advs=d.advs||[];d.hr=Object.assign({in:'09:00',out:'21:00',grace:10,off:5,wd:26},d.hr||{});d.faSeq=d.faSeq||0;d.empSeq=d.empSeq||0;
   d.cash=d.cash||[];d.cashLast=d.cashLast||{};d.cfg.cty=d.cfg.cty||{};d.saInv=d.saInv||[];d.saCn=d.saCn||[];if(d.set&&d.set.fx===undefined)d.set.fx=32;d.cashVoid=d.cashVoid||{};d.cashLog=d.cashLog||[];cnFix();
   if(!d.st.br5&&d.cfg&&d.cfg.cc){d.st.br5=1;['Branch 1','Branch 2','Branch 3','Branch 4','Branch 5'].forEach(n=>{if(!d.cfg.cc.includes(n))d.cfg.cc.push(n)})}
   d.nseq=Object.assign({dn:0,cn:0},d.nseq||{});d.vseq=Object.assign({rv:0,pv:0,rrv:0,rpv:0},d.vseq||{});
@@ -1187,6 +1200,73 @@ function printRpt(){
 
 /* ----- navigation (ERP modules: ST / GL / VA / PM) ----- */
 const MOD=[
+ {k:'GM',t:'General Setup - GM',b:'মূল সেটআপ — কোম্পানি, ব্রাঞ্চ, ক্যালেন্ডার, দেশ/শহর, ব্যাংক, মুদ্রা, সিকিউরিটি',ico:'⚙️',num:true,items:[
+  ['-','Company and Branches','কোম্পানি ও ব্রাঞ্চ'],
+  ['set','Company, Country and Saudi (ZATCA) Settings','দোকানের তথ্য, দেশ, ভ্যাট, SAR রেট, ক্লাউড, ব্যাকআপ'],
+  ['gm_br','Accounting and Stock Branches','হিসাব ও স্টক ব্রাঞ্চ'],
+  ['cfg','Define System Constants','অর্থ বছর, কস্ট সেন্টার, ডিফল্ট অ্যাকাউন্ট'],
+  ['-','Calendar','ক্যালেন্ডার'],
+  ['hol','Holidays','ছুটির দিন'],
+  ['gm_hij','Hijri Calendar','হিজরি ক্যালেন্ডার'],
+  ['-','Geography','ভৌগোলিক তথ্য'],
+  ['geo_c','Countries','দেশ'],
+  ['geo_r','Regions','অঞ্চল / বিভাগ'],
+  ['geo_t','Cities','শহর'],
+  ['geo_d','Districts','এলাকা'],
+  ['-','Banks and Cheques','ব্যাংক ও চেক'],
+  ['gm_bank','Banks','ব্যাংক ও ব্যাংক অ্যাকাউন্ট'],
+  ['gm_chq','Cheque Printing','চেক প্রিন্ট'],
+  ['-','Currencies and Lists','মুদ্রা ও তালিকা'],
+  ['curr','Currencies','মুদ্রা ও রেট'],
+  ['nat','Nationalities','জাতীয়তা'],
+  ['ship','Shipping Companies','কুরিয়ার / শিপিং'],
+  ['drv','Drivers','ড্রাইভার / ডেলিভারি ম্যান'],
+  ['unit','Item Units','আইটেম ইউনিট'],
+  ['-','Accounts and Security','অ্যাকাউন্ট ও সিকিউরিটি'],
+  ['gm_coa','Chart of Accounts','হিসাবের তালিকা'],
+  ['gm_sec','Security - Manager Password','ম্যানেজার পাসওয়ার্ড'],
+  ['cash','Cashiers and Cancel PIN','ক্যাশিয়ার অ্যাকাউন্ট ও ক্যানসেল পিন']]},
+ {k:'BS',t:'Top Management Reports - BS',b:'ম্যানেজমেন্ট রিপোর্ট — লাভ, খরচ, বিক্রয় বিশ্লেষণ, স্টক, হিসাব',ico:'📊',num:true,items:[
+  ['-','Management Overview','ম্যানেজমেন্ট এক নজরে'],
+  ['bs_d','Management Dashboard','বিক্রি, লাভ, ক্যাশ, স্টক, বাকি — এক নজরে'],
+  ['bs_b','Branch, Country and Cashier Comparison','ব্রাঞ্চ / দেশ / ক্যাশিয়ার তুলনা'],
+  ['bs_p','Top Selling and Slow Items','সেরা বিক্রির ও না-বিক্রি আইটেম'],
+  ['acc','Profit and Loss, Cash Book','লাভ-ক্ষতি ও ক্যাশ বুক'],
+  ['tb','Ledger and Trial Balance','লেজার ও ট্রায়াল ব্যালেন্স'],
+  ['-','Profit and Cost Reports','মুনাফা ও খরচ রিপোর্ট'],
+  ['bs_day','Daily Sales with Cost and Profit','দিন অনুযায়ী বিক্রি, খরচ ও লাভ'],
+  ['bs_dt','Sales Detail with Cost and Profit','প্রতি বিলের বিক্রি, খরচ ও লাভ'],
+  ['bs_bel','Invoices Sold Below Cost','যে বিলে ক্ষতি হয়েছে'],
+  ['bs_ibc','Items Sold Below Cost','ক্রয়মূল্যের কমে বিক্রি হওয়া আইটেম'],
+  ['bs_pbc','Items Priced Below Cost','যে আইটেমের দাম ক্রয়মূল্যের কম'],
+  ['bs_isc','Item Sales with Cost and Profit','আইটেম ধরে বিক্রি, খরচ ও লাভ'],
+  ['bs_hi','Items with Highest Profit %','সবচেয়ে বেশি লাভ % এর আইটেম (টপ ২০)'],
+  ['bs_lo','Items with Lowest Profit %','সবচেয়ে কম লাভ % এর আইটেম (২০টি)'],
+  ['bs_mc','Profit by Main Categories','মূল ক্যাটাগরি ধরে লাভ'],
+  ['bs_sc','Profit by Sub-categories','উপ-ক্যাটাগরি ধরে লাভ'],
+  ['bs_cost','Cost Analysis by Branch','ব্রাঞ্চ ধরে খরচ ও লাভ'],
+  ['-','Sales Analysis','বিক্রয় বিশ্লেষণ'],
+  ['bs_pos','Invoices with Specific Value','নির্দিষ্ট টাকার মধ্যে বিল (ফিল্টার)'],
+  ['bs_spd','Item Movement Speed','আইটেমের বিক্রির গতি ও স্টক কত দিন চলবে'],
+  ['bs_ss','Sales and Stock for Period','সময়ে বিক্রি বনাম বর্তমান স্টক'],
+  ['-','Stock and Inventory Reports','স্টক ও মজুদ রিপোর্ট'],
+  ['bs_mov','Moving Items','যেসব আইটেম বিক্রি হয়েছে (বেশি থেকে কম)'],
+  ['bs_dead','Stagnant Items','এই সময়ে একটাও বিক্রি হয়নি, স্টকে আছে'],
+  ['bs_trn','Stock Turnover','স্টক ঘূর্ণন — কত গুণ ঘুরেছে'],
+  ['bs_hp','Purchases Higher than Last Purchase','আগের ক্রয়ের চেয়ে বেশি দামে কেনা'],
+  ['bs_stv','Item Balances with Cost and Price','আইটেম ব্যালেন্স — ক্রয় ও বিক্রয় মূল্যসহ'],
+  ['bs_sup','Supplier Balances and Purchases','সাপ্লায়ার ধরে ক্রয়, পরিশোধ ও বাকি'],
+  ['bs_stm','Total Stock Movements','স্টক নড়াচড়া — ধরন অনুযায়ী'],
+  ['-','Accounting Reports','হিসাব রিপোর্ট'],
+  ['bs_cus','Customers Sales and Receivables','কাস্টমার ধরে বিক্রি ও বাকি'],
+  ['bs_nom','Accounts without Movement','এই সময়ে যে অ্যাকাউন্টে কোনো লেনদেন হয়নি'],
+  ['bs_bkd','Daily Cash and Bank Balances','দিন অনুযায়ী ক্যাশ + ব্যাংক জমা, খরচ ও ব্যালেন্স'],
+  ['-','System Usage Reports','সিস্টেম ব্যবহার রিপোর্ট'],
+  ['bs_cl','Cancelled Cashier Invoices','ক্যাশিয়ারের ক্যানসেল করা বিল / আইটেম'],
+  ['bs_up','Entries Not Posted to Accounts','যে এন্ট্রি হিসাবে পোস্ট হয়নি'],
+  ['bs_pc','Price Change Monitoring','কে কখন কোন আইটেমের দাম বদলেছে'],
+  ['-','Comprehensive Reports','সমন্বিত রিপোর্ট'],
+  ['bs_fi','Comprehensive Item Report','একটা আইটেমের পুরো হিসাব']]},
  {k:'GL',t:'General Ledger - GL',b:'সব হিসাবের মূল খাতা — ভাউচার, জার্নাল ও ব্যালেন্স',ico:'📒',items:[
   ['je','Journal Entries','জার্নাল এন্ট্রির জন্য'],
   ['rv','Receipt Vouchers','টাকা জমার (গ্রহণের) জন্য'],
@@ -1197,6 +1277,33 @@ const MOD=[
   ['jsum','Journal Summary Before Posting Cost Centers','পোস্ট করার আগে কস্ট সেন্টার ধরে যাচাইয়ের জন্য'],
   ['tb','Ledger and Trial Balance','লেজার ও ট্রায়াল ব্যালেন্স'],
   ['acc','Profit and Loss, Cash Book','লাভ-ক্ষতি ও ক্যাশ বুক']]},
+ {k:'AS',t:'Fixed Assets - AS',b:'স্থায়ী সম্পদ — ধরন, স্থান, অবচয়, গণনা, রিপোর্ট',ico:'🏗️',num:true,items:[
+  ['-','Basic Data','মৌলিক তথ্য'],
+  ['as_t','Asset Types','সম্পদের ধরন ও ডিফল্ট আয়ু'],
+  ['as_l','Asset Locations','সম্পদের স্থান'],
+  ['as_dep','Departments','বিভাগ'],
+  ['as_acc','Posting Accounts Table','হিসাবে পোস্টের অ্যাকাউন্ট'],
+  ['-','Transactions','লেনদেন'],
+  ['as_r','Asset Data','সম্পদ যোগ, বিক্রি, বাতিল (আগের অবচয়সহ ওপেনিং)'],
+  ['-','Depreciation and Posting','অবচয় ও পোস্টিং'],
+  ['as_d','Calculate Depreciation','মাসিক অবচয় হিসাব ও পোস্ট'],
+  ['as_dc','Cancel Depreciation','সর্বশেষ অবচয় বাতিল'],
+  ['as_lk','Close / Open Assets Movement','সম্পদ হিসাব বন্ধ / খোলা'],
+  ['as_ye','Year-End Task','বছর শেষের কাজ'],
+  ['-','Asset Count','সম্পদ গণনা'],
+  ['as_cl','Print Count List','গণনার তালিকা প্রিন্ট'],
+  ['as_ci','Actual Count Entry','বাস্তব গণনা এন্ট্রি'],
+  ['as_cd','Count Differences','গণনার গরমিল'],
+  ['as_cp','Post Actual Count','নেই/নষ্ট সম্পদ write-off'],
+  ['-','Reports','রিপোর্ট'],
+  ['as_jr','Fixed Assets Daily Journal','সম্পদের দৈনিক জার্নাল'],
+  ['as_dr','Depreciation During Period','সময়ে অবচয়'],
+  ['as_ds','Depreciation Summary','অবচয়ের সারাংশ'],
+  ['as_dm','Depreciation by Month','মাস ধরে অবচয়'],
+  ['as_g1','Asset Guide by Branch/Location/Dept','ব্রাঞ্চ › স্থান › বিভাগ'],
+  ['as_g2','Asset Guide by Type/Branch/Location','ধরন › ব্রাঞ্চ › স্থান'],
+  ['as_g3','Asset Guide by Name','নাম অনুযায়ী'],
+  ['as_p','Current Asset Balances','বর্তমান হিসাব ও প্রিন্ট']]},
  {k:'VA',t:'Miscellaneous Expenses and Income - VA',b:'ভ্যাট, পোস্টিং, নোট ও হিসাব রিপোর্ট',ico:'🧮',num:true,items:[
   ['fy','Change Default Fiscal Year','অর্থ বছর পরিবর্তন বা পুরনো বছরের হিসাব'],
   ['cfg','Define System Constants','সিস্টেমের মূল কনফিগারেশন'],
@@ -1208,6 +1315,22 @@ const MOD=[
   ['unI','Unpost by Inventory Documents','ইনভেন্টরি ডকুমেন্ট (বিক্রি / ক্রয়) ধরে আনপোস্ট'],
   ['vrep','Vat and Accounting Reports','ভ্যাট ও হিসাব রিপোর্ট',[['vs','Vat Analysis on Sales'],['vp','Vat Analysis on Purchases'],['vd','Summary of Tax Due During a Period'],['vc','Tax Analysis by Tax Classification'],['sj','Sales Journal with Tax']]],
   ['ana','Sales, Purchase, and Item Analysis','বিক্রয়, ক্রয় ও আইটেম বিশ্লেষণ',[['ac','Customers Sales Analysis with Item'],['ap','Supplier Purchases Analysis with Item'],['ai','Item Sales Analysis with Customers'],['as','Sales Analysis by Sub. Categories with Tax']]]]},
+ {k:'BL',t:'Property Management - BL',b:'সম্পত্তি ও ভাড়া — চুক্তি, ভাড়া, জামানত, মেরামত, রিপোর্ট',ico:'🏢',num:true,items:[
+  ['-','Basic Data','মৌলিক তথ্য'],
+  ['bl_ty','Property Types','সম্পত্তির ধরন'],
+  ['bl_pr','Properties','দোকান / গুদাম / ফ্ল্যাট তালিকা'],
+  ['bl_c','Properties and Contracts','ভাড়া চুক্তি (নেওয়া / দেওয়া)'],
+  ['-','Transactions','লেনদেন'],
+  ['bl_r','Monthly Rent','মাসিক ভাড়া তৈরি ও আদায় / পরিশোধ'],
+  ['bl_dp','Security Deposits','জামানত নেওয়া / দেওয়া / ফেরত'],
+  ['bl_mt','Property Maintenance','মেরামত ও রক্ষণাবেক্ষণ খরচ'],
+  ['bl_rn','Contract Renewal','চুক্তি নবায়ন / ভাড়া বাড়ানো'],
+  ['-','Reports','রিপোর্ট'],
+  ['bl_st','Rent Statement and Receipts','ভাড়ার বিবরণী ও রিসিপ্ট প্রিন্ট'],
+  ['bl_x','Property Report','বাকি ভাড়া ও চুক্তির মেয়াদ'],
+  ['bl_ar','Rent Arrears Aging','বাকি ভাড়া কত মাস পুরনো'],
+  ['bl_vc','Vacant Properties','খালি সম্পত্তি'],
+  ['bl_pl','Income and Expense by Property','সম্পত্তি ধরে আয়-ব্যয়']]},
  {k:'ST',t:'Stock Control, Sales and Purchases - ST',b:'বিক্রি, ক্রয়, স্টক ও অনলাইন অর্ডার',ico:'📦',items:[
   ['-','Basic Data','মৌলিক তথ্য'],
   ['cats','Item Categories','আইটেম ক্যাটাগরি ও সাব-ক্যাটাগরি'],
@@ -1277,7 +1400,43 @@ const MOD=[
   ['bcp','Barcode Printing for an Item','নাম/নম্বর দিয়ে খুঁজে বারকোড লেবেল প্রিন্ট — কয়টায় বারকোড আছে, বাকিটা ছাপুন']]},
  {k:'OO',t:'Online Orders - OO',b:'অনলাইন অর্ডার কনফার্ম ও পেমেন্ট যাচাই',ico:'🛒',items:[
   ['ord','Online Orders','কাস্টমারের অনলাইন অর্ডার — পেমেন্ট যাচাই করে কনফার্ম করুন']]},
- {k:'CS',t:'Cashiers - CS',b:'ক্যাশিয়ার অ্যাকাউন্ট (১–১০), পাসওয়ার্ড ও বিক্রি',ico:'🧑‍💼',items:[['cash','Cashier Accounts','ক্যাশিয়ার তৈরি, পাসওয়ার্ড, ব্রাঞ্চ ও বিক্রির হিসাব']]}
+ {k:'CS',t:'Cashiers - CS',b:'ক্যাশিয়ার অ্যাকাউন্ট (১–১০), পাসওয়ার্ড ও বিক্রি',ico:'🧑‍💼',items:[['cash','Cashier Accounts','ক্যাশিয়ার তৈরি, পাসওয়ার্ড, ব্রাঞ্চ ও বিক্রির হিসাব']]},
+ {k:'TA',t:'Time Attendance - TA',b:'হাজিরা — শিফট, ছুটি, দেরি, ওভারটাইম, রিপোর্ট',ico:'⏰',num:true,items:[
+  ['-','Basic Data','মৌলিক তথ্য'],
+  ['ta_s','Shift and Rules','ডিফল্ট শিফট, সাপ্তাহিক ছুটি, OT গুণক'],
+  ['ta_sh','Shifts','একাধিক শিফট'],
+  ['ta_lt','Leave Types','ছুটির ধরন'],
+  ['hol','Holidays','সরকারি / দোকানের ছুটি'],
+  ['-','Transactions','লেনদেন'],
+  ['ta_d','Daily Attendance','দৈনিক হাজিরা (এখন ঢুকলাম / বেরোলাম বাটন)'],
+  ['ta_lv','Leave Requests','ছুটির আবেদন ও মঞ্জুর'],
+  ['-','Reports','রিপোর্ট'],
+  ['ta_m','Monthly Attendance','মাসিক হাজিরা ও অটো-অনুপস্থিত'],
+  ['ta_em','Employee Month Sheet','একজনের পুরো মাসের শিট'],
+  ['ta_rs','Attendance Summary','কর্মচারী ধরে সারাংশ'],
+  ['ta_rl','Late Arrivals','দেরির রিপোর্ট'],
+  ['ta_ra','Absence Report','অনুপস্থিতির রিপোর্ট'],
+  ['ta_ro','Overtime Report','ওভারটাইম রিপোর্ট'],
+  ['ta_rb','Leave Balances','ছুটির হিসাব']]},
+ {k:'PYX',t:'Human Resources and Payroll 2 - PYX',b:'কর্মচারী, বেতন, অগ্রিম, EOSB, ইকামা/পাসপোর্ট মেয়াদ, রিপোর্ট',ico:'👥',num:true,items:[
+  ['-','Basic Data','মৌলিক তথ্য'],
+  ['hx_dep','Departments','বিভাগ'],
+  ['hx_job','Job Titles','পদবী'],
+  ['hr_e','Employees','কর্মচারীর তথ্য ও বেতন কাঠামো'],
+  ['-','Transactions','লেনদেন'],
+  ['hr_p','Payroll','মাসিক বেতন, স্লিপ ও পরিশোধ'],
+  ['hr_a','Advances','কর্মচারী অগ্রিম'],
+  ['hx_eo','End of Service','চাকরি শেষের সুবিধা (EOSB) ও বন্ধ করা'],
+  ['-','Reports','রিপোর্ট'],
+  ['hr_x','Document Expiry','ইকামা / পাসপোর্ট / চুক্তি / বীমার মেয়াদ'],
+  ['hx_dir','Employee Directory','কর্মচারীর তালিকা'],
+  ['hx_pr','Payroll Register','মাস ধরে বেতনের তালিকা'],
+  ['hx_bt','Bank Transfer List','ব্যাংক ট্রান্সফার তালিকা (IBAN)'],
+  ['hx_ys','Payroll Summary by Employee','কর্মচারী ধরে মোট বেতন'],
+  ['hx_ad','Advances Balances','অগ্রিমের বাকি'],
+  ['hx_hc','Headcount','বিভাগ ও জাতীয়তা ধরে জনবল'],
+  ['hx_sh','Salary Change History','বেতন বদলের ইতিহাস'],
+  ['hx_lv','Leavers','যারা চাকরি ছেড়েছে']]}
 ];
 const NAV=MOD.map(m=>[m.k,m.t,m.items.map(i=>[i[0],i[1]])]);
 const modOf=t=>MOD.find(m=>m.items.some(i=>i[0]===t&&i[0]!=='-'))||(t==='pos'?MOD.find(m=>m.k==='ST'):null);
@@ -3022,6 +3181,796 @@ const RV={};
 const VIEWS={dash:vDash,pos:vPOS,stock:vPR,prod:vProd,ord:vOrd,sup:vSup,je:vJE,rv:vRV,rrv:vRRV,pv:vPV,rpv:vRPV,ob:vOB,jsum:vJSum,tb:vTB,acc:vAcc,fy:vFY,cfg:vCfg,dn:vDN,cn:vCN,post:vPost,unA:vUnA,unE:vUnE,unI:vUnI,vrep:vVRep,ana:vAna,off:vOff,set:vSet};
 MOD.forEach(m=>{VIEWS['m_'+m.k]=()=>vMod(m.k)});VIEWS.home=vHome;
 Object.assign(VIEWS,{cash:vCash,bcp:vBCP,cats:vCats,bid:vBID,bpr:vBPR,srp:vSR,srs:vSRp,ssv:vSSv,tgt:vTgt,ws:vWS,wr:vWR,st_dn:vDN,xt:vXT,rb:vRB,ia:vIA,dw:vDW,pc:vPC,po:vPO,lk:()=>vLK(true),ul:()=>vLK(false),cp:()=>vCP(true),op:()=>vCP(false),st_post:vPost,st_unpost:vUnH,eod:vEOD,os_e:vOS,os_p:vOSP,os_post:vOSPo,os_un:vOSU,ssp:vPSP,ssq:vPSS,iq_ib:vIB,iq_bc:vIBC,iq_s:vSI,iq_t:vTI,iq_w:vWI,r_inv:vPInv},RV);
+
+/* ===== NEW MODULES: GM BS AS BL TA PYX ===== */
+const ymOf=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const dkey=t=>{const d=new Date(t);return ymOf(t)+'-'+String(d.getDate()).padStart(2,'0')};
+const ymLab=ym=>{const p=String(ym).split('-');return MONTHS[+p[1]-1]+' '+p[0]};
+const ymAdd=(ym,n)=>{const p=ym.split('-');const d=new Date(+p[0],+p[1]-1+n,1);return ymOf(d.getTime())};
+const ymDiff=(a,b)=>{const x=a.split('-'),y=b.split('-');return (+y[0]-+x[0])*12+(+y[1]-+x[1])};
+const mAmt=(a,cur)=>cur==='SAR'?sar(a):tk(a);
+const toBase=(a,cur)=>r2((+a||0)*(cur==='SAR'?fxR():1));
+const bankOpts=sel=>accOpts(sel||AC().cash,a=>a.type==='asset'&&+a.code<1100);
+function hrInit(){D.pm=D.pm||[];D.fa=D.fa||[];D.faDep=D.faDep||[];D.faSeq=D.faSeq||0;D.pc=D.pc||[];D.pr=D.pr||[];D.emp=D.emp||[];D.att=D.att||{};D.pay=D.pay||[];D.advs=D.advs||[];D.hr=Object.assign({in:'09:00',out:'21:00',grace:10,off:5,wd:26},D.hr||{});D.empSeq=D.empSeq||0}
+function jDel(jid){if(jid)D.journal=D.journal.filter(e=>e.id!==jid)}
+const inpv=id=>{const e=document.getElementById(id);return e?e.value:''};
+let MSEL={};const msel=(k)=>MSEL[k]||(MSEL[k]=ymOf(Date.now()));
+
+/* ---------- BL : Property Management ---------- */
+function vBLCon(){
+  hrInit();
+  return hint('Properties and Contracts — সম্পত্তি ও চুক্তি','দোকান/গুদাম/ফ্ল্যাট। 🏠 "ভাড়া নিয়েছি" (আপনি ভাড়া দেন) বা 🏢 "ভাড়া দিয়েছি" (আপনি ভাড়া পান)।')+
+  (D.pc.map((c,i)=>{const exp=c.end&&new Date(c.end).getTime()-Date.now()<60*864e5;return `<div class="card" style="${c.active===false?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${c.kind==='in'?'🏠':'🏢'} ${esc(c.name)}</b><span class="pill">${c.kind==='in'?'ভাড়া নিয়েছি':'ভাড়া দিয়েছি'}</span></div>
+  <small style="color:var(--mut)">${esc(c.type)} · ${esc(c.addr||'')}<br>${c.kind==='in'?'মালিক':'ভাড়াটিয়া'}: ${esc(c.party)} ${esc(c.phone||'')}</small>
+  <div class="tot"><span>মাসিক ভাড়া</span><b>${mAmt(c.rent,c.cur)}</b></div><div class="tot"><span>প্রতি মাসের তারিখ</span><span>${bn(c.dueDay)}</span></div><div class="tot"><span>চুক্তি</span><span>${esc(c.start||'')} → ${esc(c.end||'—')}${exp?' ⚠️':''}</span></div>${c.deposit?`<div class="tot"><span>জামানত</span><span>${mAmt(c.deposit,c.cur)}</span></div>`:''}
+  <div class="row" style="margin-top:8px"><button class="btn g sm" onclick="blTog(${i})">${c.active===false?'চালু করুন':'বন্ধ করুন'}</button></div></div>`}).join('')||'<div class="empty">কোনো চুক্তি নেই</div>')
+  +`<div class="card"><b>➕ নতুন চুক্তি</b><div class="row"><div><label>ধরন</label><select class="inp" id="bl_k"><option value="in">🏠 ভাড়া নিয়েছি (আমি দিই)</option><option value="out">🏢 ভাড়া দিয়েছি (আমি পাই)</option></select></div><div><label>সম্পত্তির ধরন</label><select class="inp" id="bl_t"><option>Shop / দোকান</option><option>Warehouse / গুদাম</option><option>Flat / ফ্ল্যাট</option><option>Office / অফিস</option></select></div></div>
+  <label>সম্পত্তির নাম</label><input class="inp" id="bl_n"><label>ঠিকানা</label><input class="inp" id="bl_a"><div class="row"><div><label>মালিক / ভাড়াটিয়ার নাম</label><input class="inp" id="bl_p"></div><div><label>ফোন</label><input class="inp" id="bl_ph" inputmode="tel"></div></div>
+  <div class="row"><div><label>মাসিক ভাড়া</label><input class="inp" type="number" id="bl_r"></div><div><label>মুদ্রা</label><select class="inp" id="bl_c"><option value="BDT">৳ BDT</option><option value="SAR">SAR</option></select></div></div>
+  <div class="row"><div><label>প্রতি মাসের তারিখ</label><input class="inp" type="number" id="bl_dd" value="1"></div><div><label>জামানত</label><input class="inp" type="number" id="bl_dp"></div></div>
+  <div class="row"><div><label>শুরু</label><input class="inp" type="date" id="bl_s" value="${dkey(Date.now())}"></div><div><label>শেষ (ঐচ্ছিক)</label><input class="inp" type="date" id="bl_e"></div></div>
+  <button class="btn ok" style="margin-top:10px" onclick="blAdd()">✓ যোগ করুন</button></div>`;
+}
+function blAdd(){
+  hrInit();const n=inpv('bl_n').trim(),r=+inpv('bl_r');if(!n||!(r>0)||!inpv('bl_p').trim())return toast('নাম, পক্ষ ও ভাড়া দিন');
+  D.pc.push({id:Date.now(),kind:inpv('bl_k'),type:inpv('bl_t'),name:n,addr:inpv('bl_a'),party:inpv('bl_p').trim(),phone:inpv('bl_ph'),rent:r,cur:inpv('bl_c'),dueDay:+inpv('bl_dd')||1,deposit:+inpv('bl_dp')||0,start:inpv('bl_s'),end:inpv('bl_e'),active:true});sv();render();toast('✅ চুক্তি যোগ হয়েছে');
+}
+function blTog(i){D.pc[i].active=D.pc[i].active===false;sv();render()}
+function vBLRent(){
+  hrInit();const ym=msel('blr'),R=D.pr.filter(x=>x.ym===ym);
+  return hint('Monthly Rent — মাসিক ভাড়া','মাস বেছে "ভাড়া তৈরি করুন" চাপুন। তারপর টাকা আদায় / পরিশোধ করুন।')+
+  `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.blr=this.value;render()"><button class="btn" style="margin-top:8px" onclick="blGen()">⚙️ এই মাসের ভাড়া তৈরি করুন</button>
+  <label>টাকা কোন অ্যাকাউন্টে / থেকে</label><select class="inp" id="bl_acc">${bankOpts()}</select></div>`+
+  (R.map(x=>{const c=D.pc.find(z=>z.id===x.cid)||{};const left=r2(x.amt-x.paid);return `<div class="card"><div class="row" style="justify-content:space-between"><b>${c.kind==='in'?'🏠':'🏢'} ${esc(c.name||'')}</b><span class="pill">${left<=0.004?'পরিশোধিত':'বাকি'}</span></div><small style="color:var(--mut)">${esc(c.party||'')}</small>
+  <div class="tot"><span>ভাড়া</span><span>${mAmt(x.amt,x.cur)}</span></div><div class="tot"><span>${c.kind==='in'?'দেওয়া হয়েছে':'আদায়'}</span><span>${mAmt(x.paid,x.cur)}</span></div><div class="tot b"><span>বাকি</span><span>${mAmt(left,x.cur)}</span></div>
+  <div class="row" style="margin-top:6px">${left>0.004?`<button class="btn ok sm" onclick="blPay(${x.id})">${c.kind==='in'?'💸 ভাড়া দিলাম':'💰 ভাড়া পেলাম'}</button>`:''}${x.paid===0?`<button class="btn g sm" style="color:var(--bad)" onclick="blDel(${x.id})">🗑️</button>`:''}</div></div>`}).join('')||'<div class="empty">এই মাসের ভাড়া এখনো তৈরি হয়নি</div>');
+}
+function blGen(){
+  hrInit();const ym=msel('blr');let n=0;
+  D.pc.filter(c=>c.active!==false).forEach(c=>{
+    if(c.start&&c.start.slice(0,7)>ym)return;if(c.end&&c.end.slice(0,7)<ym)return;
+    if(D.pr.some(x=>x.cid===c.id&&x.ym===ym))return;
+    const b=toBase(c.rent,c.cur),L=c.kind==='in'?[{a:'5100',d:b},{a:'2300',c:b}]:[{a:'1600',d:b},{a:'4300',c:b}];
+    const e=jPost('rent',c.id+'-'+ym,(c.kind==='in'?'ভাড়া খরচ: ':'ভাড়া আয়: ')+c.name+' — '+ymLab(ym),L,{});
+    D.pr.push({id:Date.now()+n,cid:c.id,ym,amt:c.rent,cur:c.cur,paid:0,jid:e.id});n++;
+  });
+  sv();render();toast(n?'✅ '+bn(n)+'টি ভাড়া তৈরি হয়েছে':'নতুন কিছু নেই');
+}
+function blPay(id){
+  const x=D.pr.find(z=>z.id===id),c=D.pc.find(z=>z.id===x.cid)||{},left=r2(x.amt-x.paid),v=prompt('কত টাকা? (বাকি '+left+')',left);if(v===null)return;
+  const p=Math.min(left,+v||0);if(!(p>0))return;const acc=inpv('bl_acc')||AC().cash,b=toBase(p,x.cur);
+  jPost('rentpay',x.id,(c.kind==='in'?'ভাড়া পরিশোধ: ':'ভাড়া আদায়: ')+c.name+' — '+ymLab(x.ym),c.kind==='in'?[{a:'2300',d:b},{a:acc,c:b}]:[{a:acc,d:b},{a:'1600',c:b}],{});
+  x.paid=r2(x.paid+p);x.pays=x.pays||[];x.pays.push({t:Date.now(),amt:p,acc});sv();render();
+}
+function blDel(id){const i=D.pr.findIndex(z=>z.id===id);if(i<0||D.pr[i].paid>0)return;jDel(D.pr[i].jid);D.pr.splice(i,1);sv();render()}
+function vBLRep(){
+  hrInit();const cur=D.pr.slice(),due=x=>r2(x.amt-x.paid),inD=cur.filter(x=>(D.pc.find(c=>c.id===x.cid)||{}).kind==='in'),outD=cur.filter(x=>(D.pc.find(c=>c.id===x.cid)||{}).kind==='out');
+  const tb=L=>r2(sum(L,x=>toBase(due(x),x.cur))),ex=D.pc.filter(c=>c.active!==false&&c.end&&new Date(c.end).getTime()-Date.now()<60*864e5);
+  return hint('Property Report — রিপোর্ট','বাকি ভাড়া ও চুক্তির মেয়াদ।')+
+  `<div class="card"><div class="tot"><span>🏢 পাওনা ভাড়া (বাকি)</span><b>${tk(tb(outD))}</b></div><div class="tot"><span>🏠 দেনা ভাড়া (বাকি)</span><b>${tk(tb(inD))}</b></div></div>
+  <div class="card"><b>বাকি ভাড়ার তালিকা</b>${cur.filter(x=>due(x)>0.004).map(x=>{const c=D.pc.find(z=>z.id===x.cid)||{};return `<div class="tot"><span>${c.kind==='in'?'🏠':'🏢'} ${esc(c.name||'')}<br><small style="color:var(--mut)">${esc(ymLab(x.ym))}</small></span><span>${mAmt(due(x),x.cur)}</span></div>`}).join('')||'<div class="empty">কিছু বাকি নেই</div>'}</div>
+  <div class="card"><b>⚠️ ৬০ দিনে চুক্তি শেষ</b>${ex.map(c=>`<div class="tot"><span>${esc(c.name)}</span><span>${esc(c.end)}</span></div>`).join('')||'<div class="empty">কোনোটা নেই</div>'}</div>`;
+}
+
+/* ---------- PYX : HR & Payroll ---------- */
+let EF=null;
+function vHREmp(){
+  hrInit();const f=EF||{};
+  return hint('Employees — কর্মচারী','কর্মচারীর তথ্য, বেতন ও ইকামা/পাসপোর্টের মেয়াদ। বেতনের মুদ্রা SAR বা ৳।')+
+  (D.emp.map((e,i)=>`<div class="card" style="${e.active===false?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${esc(e.code)} · ${esc(e.name)}</b><span class="pill">${e.active===false?'বন্ধ':'চালু'}</span></div>
+  <small style="color:var(--mut)">${esc(e.job||'')} · ${esc(e.br||'')} · ${esc(e.nat||'')}</small><div class="tot"><span>মোট মাসিক বেতন</span><b>${mAmt(empGross(e),e.cur)}</b></div>
+  <div class="row" style="margin-top:6px"><button class="btn g sm" onclick="empEdit(${i})">✏️ এডিট</button><button class="btn g sm" onclick="empTog(${i})">${e.active===false?'চালু':'বন্ধ'}</button></div></div>`).join('')||'<div class="empty">কোনো কর্মচারী নেই</div>')
+  +`<div class="card"><b>${f.id?'✏️ এডিট':'➕ নতুন কর্মচারী'}</b>
+  <div class="row"><div><label>নাম</label><input class="inp" id="em_n" value="${esc(f.name||'')}"></div><div><label>পদ</label><input class="inp" id="em_j" list="jobl" value="${esc(f.job||'')}"><datalist id="jobl">${jobs().map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div></div>
+  <div class="row"><div><label>দেশ / জাতীয়তা</label><input class="inp" id="em_nat" list="natl" value="${esc(f.nat||'')}"><datalist id="natl">${lstOf('nat').map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div><div><label>ইকামা / আইডি নং</label><input class="inp" id="em_i" value="${esc(f.iq||'')}"></div></div>
+  <div class="row"><div><label>ইকামা মেয়াদ</label><input class="inp" type="date" id="em_ie" value="${esc(f.iqExp||'')}"></div><div><label>পাসপোর্ট মেয়াদ</label><input class="inp" type="date" id="em_pe" value="${esc(f.passExp||'')}"></div></div>
+  <div class="row"><div><label>ফোন</label><input class="inp" id="em_ph" inputmode="tel" value="${esc(f.phone||'')}"></div><div><label>যোগদান</label><input class="inp" type="date" id="em_jd" value="${esc(f.join||dkey(Date.now()))}"></div></div>
+  <div class="row"><div><label>ব্রাঞ্চ</label><select class="inp" id="em_b">${brs().map(b=>`<option ${b===f.br?'selected':''}>${esc(b)}</option>`).join('')}</select></div><div><label>শিফট</label><select class="inp" id="em_sh"><option value="">ডিফল্ট</option>${lstOf('shift').map(x=>`<option ${x.n===f.sh?'selected':''}>${esc(x.n)}</option>`).join('')}</select></div></div>
+  <div class="row"><div><label>বেতনের মুদ্রা</label><select class="inp" id="em_c"><option value="BDT" ${f.cur!=='SAR'?'selected':''}>৳ BDT</option><option value="SAR" ${f.cur==='SAR'?'selected':''}>SAR</option></select></div></div>
+  <div class="row"><div><label>বেসিক</label><input class="inp" type="number" id="em_bs" value="${f.basic||''}"></div><div><label>বাসা ভাতা</label><input class="inp" type="number" id="em_h" value="${f.house||''}"></div></div>
+  <div class="row"><div><label>যাতায়াত</label><input class="inp" type="number" id="em_t" value="${f.trans||''}"></div><div><label>অন্যান্য ভাতা</label><input class="inp" type="number" id="em_o" value="${f.other||''}"></div></div>
+  ${empExtra(f)}
+  <button class="btn ok" style="margin-top:10px" onclick="empSave()">✓ ${f.id?'আপডেট':'যোগ করুন'}</button>${f.id?'<button class="btn g" style="margin-top:8px" onclick="EF=null;render()">বাতিল</button>':''}</div>`;
+}
+const empGross=e=>r2((+e.basic||0)+(+e.house||0)+(+e.trans||0)+(+e.other||0));
+function empEdit(i){EF=Object.assign({},D.emp[i]);render();scrollTo(0,document.body.scrollHeight)}
+function empTog(i){D.emp[i].active=D.emp[i].active===false;sv();render()}
+function empSave(){
+  hrInit();const n=inpv('em_n').trim();if(!n||!(+inpv('em_bs')>0))return toast('নাম ও বেসিক বেতন দিন');
+  const o={name:n,sh:inpv('em_sh'),job:inpv('em_j'),nat:inpv('em_nat'),iq:inpv('em_i'),iqExp:inpv('em_ie'),passExp:inpv('em_pe'),phone:inpv('em_ph'),join:inpv('em_jd'),br:inpv('em_b'),cur:inpv('em_c'),basic:+inpv('em_bs')||0,house:+inpv('em_h')||0,trans:+inpv('em_t')||0,other:+inpv('em_o')||0,dp:inpv('em_dp'),ib:inpv('em_ib').trim(),ce:inpv('em_ce'),me:inpv('em_me'),ec:inpv('em_ec'),fixDed:+inpv('em_fd')||0};
+  if(EF&&EF.id){const ex=D.emp.find(e=>e.id===EF.id),og=empGross(ex),ng=empGross(o);if(og!==ng){ex.hist=ex.hist||[];ex.hist.push({t:Date.now(),o:og,n:ng})}Object.assign(ex,o)}else{D.empSeq++;D.emp.push(Object.assign({id:D.empSeq,code:'E'+pad(D.empSeq,3),active:true},o))}
+  EF=null;sv();render();toast('✅ সেভ হয়েছে');
+}
+const tmin=t=>{const p=String(t||'0:0').split(':');return (+p[0]||0)*60+(+p[1]||0)};
+function advBal(eid){return r2(sum(D.advs.filter(a=>a.eid===eid),a=>a.bal))}
+function payRows(ym){
+  return D.emp.filter(e=>e.active!==false&&(!e.join||e.join.slice(0,7)<=ym)).map(e=>{
+    const at=attOf(ym,e.id),g=empGross(e),day=g/(D.hr.wd||26),absAmt=r2(day*(at.A+at.UV)),lateAmt=(+D.hr.lx||0)>0?r2(at.late/60*(g/(D.hr.wd||26)/8)*D.hr.lx):0;
+    const ab=advBal(e.id),adv=Math.min(ab,r2(sum(D.advs.filter(a=>a.eid===e.id&&a.bal>0),a=>Math.min(a.monthly||a.bal,a.bal))));
+    return{eid:e.id,name:e.name,cur:e.cur||'BDT',gross:g,absd:at.A+at.UV,absAmt,lateMin:at.late,lateAmt,adv,bonus:0,ot:r2(at.ot*(g/(D.hr.wd||26)/8)*(+D.hr.otx||1.5)),oded:+e.fixDed||0};
+  });
+}
+const rowEarn=r=>r2(r.gross+(+r.bonus||0)+(+r.ot||0)-r.absAmt-(+r.lateAmt||0));
+const rowNet=r=>r2(rowEarn(r)-(+r.adv||0)-(+r.oded||0));
+let PAYP=null;
+function vHRPay(){
+  hrInit();const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym);
+  if(!run&&(!PAYP||PAYP.ym!==ym))PAYP={ym,rows:payRows(ym)};
+  const rows=run?run.rows:PAYP.rows,ed=!run;
+  return hint('Payroll — বেতন','মাস বেছে বেতন হিসাব করুন। অনুপস্থিতির কাটা (Time Attendance থেকে) ও অগ্রিম কাটা নিজে আসে। বোনাস/ওভারটাইম/অন্য কাটা বসাতে পারবেন। পোস্ট করলে হিসাবে এন্ট্রি হয়, তারপর "পরিশোধ" দিন।')+
+  `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.pay=this.value;PAYP=null;render()">${run?`<small style="color:var(--ok)">✅ এই মাসের বেতন পোস্ট করা হয়েছে</small>`:''}
+  ${ed?`<label>পরিশোধ অ্যাকাউন্ট</label><select class="inp" id="pay_acc">${bankOpts()}</select>`:''}</div>`+
+  (rows.map((r,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b>${run?`<span class="pill">${r.paid?'✅ পরিশোধিত':'⏳ বাকি'}</span>`:''}</div>
+  <div class="tot"><span>মোট বেতন</span><span>${mAmt(r.gross,r.cur)}</span></div>
+  <div class="tot"><span>অনুপস্থিত ${bn(r.absd)} দিন</span><span>-${mAmt(r.absAmt,r.cur)}</span></div>${+r.lateAmt?`<div class="tot"><span>দেরি ${bn(Math.round(r.lateMin))} মিনিট</span><span>-${mAmt(r.lateAmt,r.cur)}</span></div>`:''}
+  ${ed?`<div class="row"><div><label>বোনাস/ওভারটাইম</label><input class="inp" type="number" value="${(+r.bonus||0)+(+r.ot||0)||''}" onchange="PAYP.rows[${i}].bonus=+this.value||0;PAYP.rows[${i}].ot=0;render()"></div><div><label>অগ্রিম কাটা</label><input class="inp" type="number" value="${r.adv||''}" onchange="PAYP.rows[${i}].adv=+this.value||0;render()"></div><div><label>অন্য কাটা</label><input class="inp" type="number" value="${r.oded||''}" onchange="PAYP.rows[${i}].oded=+this.value||0;render()"></div></div>`:`<div class="tot"><span>বোনাস/ওভারটাইম</span><span>${mAmt((+r.bonus||0)+(+r.ot||0),r.cur)}</span></div><div class="tot"><span>অগ্রিম + অন্য কাটা</span><span>-${mAmt((+r.adv||0)+(+r.oded||0),r.cur)}</span></div>`}
+  <div class="tot b"><span>নিট বেতন</span><span>${mAmt(rowNet(r),r.cur)}</span></div>
+  ${run&&!r.paid?`<button class="btn ok sm" onclick="payOne(${i})">💸 পরিশোধ করুন</button>`:''}${run?`<button class="btn g sm" onclick="slipPrint('${run.ym}',${r.eid})">🧾 স্লিপ</button>`:''}</div>`).join('')||'<div class="empty">আগে Employees এ কর্মচারী যোগ করুন</div>')+
+  (ed&&rows.length?`<button class="btn ok" onclick="payPost()">✓ বেতন পোস্ট করুন (হিসাবে এন্ট্রি)</button>`:'')+
+  (run?`<div class="row" style="margin-top:8px">${run.rows.some(r=>!r.paid)?`<button class="btn ok" onclick="payAll()">💸 সবাইকে পরিশোধ</button>`:''}<button class="btn g" onclick="payRegPrint('${run.ym}')">🖨️ বেতন তালিকা</button></div>`:'')+
+  (run&&!run.rows.some(r=>r.paid)?`<button class="btn g" style="margin-top:8px;color:var(--bad)" onclick="payDel('${run.ym}')">🗑️ এই মাসের পোস্ট মুছুন</button>`:'');
+}
+function payPost(){
+  const ym=msel('pay');if(D.pay.some(x=>x.ym===ym))return;const rows=PAYP.rows;
+  const earn=r2(sum(rows,r=>toBase(rowEarn(r),r.cur))),net=r2(sum(rows,r=>toBase(rowNet(r),r.cur))),adv=r2(sum(rows,r=>toBase(r.adv||0,r.cur))),od=r2(earn-net-adv);
+  const L=[{a:'5110',d:earn},{a:'2200',c:net}];if(adv)L.push({a:'1500',c:adv});if(od>0.004)L.push({a:'4200',c:od});else if(od<-0.004)L[1].c=r2(net+od);
+  const e=jPost('payroll',ym,'বেতন — '+ymLab(ym),L,{t:new Date(+ym.slice(0,4),+ym.slice(5,7),0,12).getTime()});
+  rows.forEach(r=>{let left=+r.adv||0;D.advs.filter(a=>a.eid===r.eid&&a.bal>0).forEach(a=>{const c=Math.min(a.bal,left);a.bal=r2(a.bal-c);left=r2(left-c)});r.paid=false});
+  D.pay.push({ym,t:Date.now(),rows:JSON.parse(JSON.stringify(rows)),jid:e.id,fx:fxR()});PAYP=null;sv();render();toast('✅ বেতন পোস্ট হয়েছে');
+}
+function payOne(i){
+  const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym),r=run.rows[i],acc=inpv('pay_acc')||AC().cash,b=toBase(rowNet(r),r.cur);
+  jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;sv();render();
+}
+function payDel(ym){const i=D.pay.findIndex(x=>x.ym===ym);if(i<0||D.pay[i].rows.some(r=>r.paid)||!confirm('মুছবেন? অগ্রিম কাটা ফেরত যাবে না, হাতে ঠিক করুন।'))return;jDel(D.pay[i].jid);D.pay.splice(i,1);PAYP=null;sv();render()}
+function slipPrint(ym,eid){
+  const run=D.pay.find(x=>x.ym===ym);if(!run)return;const r=run.rows.find(x=>x.eid===eid),e=D.emp.find(x=>x.id===eid)||{},th='style="border:1px solid #888;padding:4px;text-align:left"',td='style="border:1px solid #888;padding:4px"';
+  const L=(a,b)=>`<tr><td ${td}>${a}</td><td ${td} align="right">${r2(b).toFixed(2)}</td></tr>`;
+  printArea(`<div style="padding:14px;font-size:13px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>বেতন স্লিপ / Payslip — ${esc(ymLab(ym))}</b><hr>
+  <div>নাম / Name: <b>${esc(r.name)}</b> (${esc(e.code||'')})<br>পদ / Job: ${esc(e.job||'')} · ইকামা/ID: ${esc(e.iq||'')}<br>মুদ্রা / Currency: ${r.cur}</div>
+  <table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th ${th}>বিবরণ / Description</th><th ${th}>${r.cur}</th></tr>
+  ${L('মোট বেতন / Gross',r.gross)}${(+r.bonus||0)+(+r.ot||0)?L('বোনাস/ওভারটাইম / Bonus-OT',(+r.bonus||0)+(+r.ot||0)):''}${r.absAmt?L('অনুপস্থিত '+r.absd+' দিন / Absence',-r.absAmt):''}${+r.lateAmt?L('দেরি / Late deduction',-r.lateAmt):''}${r.adv?L('অগ্রিম কাটা / Advance',-r.adv):''}${r.oded?L('অন্য কাটা / Other deductions',-r.oded):''}
+  <tr><td ${td}><b>নিট বেতন / Net Pay</b></td><td ${td} align="right"><b>${rowNet(r).toFixed(2)}</b></td></tr></table>
+  <div style="display:flex;justify-content:space-between;margin-top:40px"><span>কর্মচারীর স্বাক্ষর / Employee</span><span>অনুমোদন / Approved</span></div>${qrBlock(['Payslip '+ym,D.set.shop,'Employee: '+r.name,'Net: '+r.cur+' '+rowNet(r).toFixed(2)].join('\n'))}</div>`,'payslip-'+eid+'-'+ym);
+}
+function vHRAdv(){
+  hrInit();
+  return hint('Advances — অগ্রিম / ঋণ','কর্মচারীকে অগ্রিম দিলে এখানে লিখুন। মাসিক কাটার পরিমাণ দিলে বেতনে নিজে কাটা যায়।')+
+  (D.advs.map(a=>{const e=D.emp.find(x=>x.id===a.eid)||{};return `<div class="card"><b>${esc(e.name||'')}</b> <small style="color:var(--mut)">${new Date(a.t).toLocaleDateString('en-GB')}</small><div class="tot"><span>অগ্রিম</span><span>${mAmt(a.amt,a.cur)}</span></div><div class="tot"><span>মাসিক কাটা</span><span>${mAmt(a.monthly,a.cur)}</span></div><div class="tot b"><span>বাকি</span><span>${mAmt(a.bal,a.cur)}</span></div></div>`}).join('')||'<div class="empty">কোনো অগ্রিম নেই</div>')
+  +`<div class="card"><b>➕ নতুন অগ্রিম</b><label>কর্মচারী</label><select class="inp" id="ad_e">${D.emp.filter(e=>e.active!==false).map(e=>`<option value="${e.id}">${esc(e.name)} (${e.cur||'BDT'})</option>`).join('')}</select>
+  <div class="row"><div><label>অগ্রিমের টাকা</label><input class="inp" type="number" id="ad_a"></div><div><label>মাসিক কাটা</label><input class="inp" type="number" id="ad_m"></div></div><label>টাকা কোথা থেকে</label><select class="inp" id="ad_p">${bankOpts()}</select><button class="btn ok" style="margin-top:8px" onclick="advAdd()">✓ দিন</button></div>`;
+}
+function advAdd(){
+  hrInit();const eid=+inpv('ad_e'),a=+inpv('ad_a'),e=D.emp.find(x=>x.id===eid);if(!e||!(a>0))return toast('কর্মচারী ও টাকা দিন');
+  const b=toBase(a,e.cur),j=jPost('adv',e.code,'কর্মচারী অগ্রিম: '+e.name,[{a:'1500',d:b},{a:inpv('ad_p')||AC().cash,c:b}],{});
+  D.advs.push({id:Date.now(),eid,t:Date.now(),amt:a,monthly:+inpv('ad_m')||a,bal:a,cur:e.cur||'BDT',jid:j.id});sv();render();toast('✅ অগ্রিম দেওয়া হয়েছে');
+}
+function vHRDoc(){
+  hrInit();const now=Date.now(),L=[];
+  D.emp.filter(e=>e.active!==false).forEach(e=>{[['ইকামা',e.iqExp],['পাসপোর্ট',e.passExp],['চুক্তি',e.ce],['স্বাস্থ্য বীমা',e.me]].forEach(([k,d])=>{if(d)L.push({e,k,d,days:Math.floor((new Date(d).getTime()-now)/864e5)})})});
+  L.sort((a,b)=>a.days-b.days);
+  return hint('Document Expiry — ইকামা / পাসপোর্ট মেয়াদ','মেয়াদ শেষ হওয়ার আগে জানতে।')+
+  `<div class="card">${L.map(x=>`<div class="tot"><span>${esc(x.e.name)} · ${x.k}<br><small style="color:var(--mut)">${esc(x.d)}</small></span><b style="color:${x.days<0?'var(--bad)':x.days<=60?'var(--warn,#d97706)':'var(--ok)'}">${x.days<0?'মেয়াদ শেষ':bn(x.days)+' দিন'}</b></div>`).join('')||'<div class="empty">কোনো তারিখ দেওয়া নেই</div>'}</div>`;
+}
+
+/* ---------- TA : Time Attendance ---------- */
+const ASTAT=[['P','✅ উপস্থিত'],['L','⏰ দেরি'],['A','❌ অনুপস্থিত'],['V','🌴 ছুটি'],['O','😴 অফ']];
+function vTADay(){
+  hrInit();const d=msel('tad')&&MSEL.tadd||dkey(Date.now()),E=D.emp.filter(e=>e.active!==false),R=D.att[d]||{};
+  return hint('Daily Attendance — দৈনিক হাজিরা','তারিখ বেছে প্রতিজনের অবস্থা দিন। ঢোকার সময় দিলে দেরি নিজে ধরা পড়ে।')+
+  `<div class="card"><label style="margin-top:0">তারিখ</label><input class="inp" type="date" value="${d}" onchange="MSEL.tadd=this.value;render()">${lstOf('hol').filter(h=>h.d===d).map(h=>`<div style="color:var(--warn);margin-top:6px">🎉 ছুটি: ${esc(h.n)}</div>`).join('')}<button class="btn g" style="margin-top:8px" onclick="attAll('${d}')">✅ সবাইকে উপস্থিত ধরুন</button></div>`+
+  (E.map(e=>{const r=R[e.id]||{};return `<div class="card"><b>${esc(e.name)}</b> <small style="color:var(--mut)">${esc(e.job||'')}</small>
+  <select class="inp" style="margin-top:6px" onchange="attSet('${d}',${e.id},'s',this.value)"><option value="">— বাছুন —</option>${ASTAT.map(s=>`<option value="${s[0]}" ${r.s===s[0]?'selected':''}>${s[1]}</option>`).join('')}</select>
+  <div class="row"><button class="btn g sm" onclick="taPunch('${d}',${e.id},'in')">⏱ এখন ঢুকলাম</button><button class="btn g sm" onclick="taPunch('${d}',${e.id},'out')">⏱ এখন বেরোলাম</button></div>
+  <div class="row"><div><label>ঢুকেছে</label><input class="inp" type="time" value="${r.in||''}" onchange="attSet('${d}',${e.id},'in',this.value)"></div><div><label>বেরিয়েছে</label><input class="inp" type="time" value="${r.out||''}" onchange="attSet('${d}',${e.id},'out',this.value)"></div></div></div>`}).join('')||'<div class="empty">আগে PYX → Employees এ কর্মচারী যোগ করুন</div>');
+}
+function attSet(d,eid,k,v){
+  D.att[d]=D.att[d]||{};const r=D.att[d][eid]=D.att[d][eid]||{s:''};r[k]=v;
+  if(k==='in'&&v&&(!r.s||r.s==='P'||r.s==='L'))r.s=lateMin(v,shiftOf(eid))>0?'L':'P';
+  if(!r.s)delete D.att[d][eid];sv();render();
+}
+function attAll(d){D.att[d]=D.att[d]||{};D.emp.filter(e=>e.active!==false).forEach(e=>{if(!D.att[d][e.id])D.att[d][e.id]={s:'P'}});sv();render()}
+function vTASet(){
+  hrInit();const h=D.hr;
+  return hint('Shift and Rules — শিফট ও নিয়ম','অফিস টাইম ও বেতন কাটার নিয়ম।')+
+  `<div class="card"><div class="row"><div><label>শুরু</label><input class="inp" type="time" id="hs_i" value="${h.in}"></div><div><label>শেষ</label><input class="inp" type="time" id="hs_o" value="${h.out}"></div></div>
+  <div class="row"><div><label>দেরির ছাড় (মিনিট)</label><input class="inp" type="number" id="hs_g" value="${h.grace}"></div><div><label>সাপ্তাহিক ছুটি</label><select class="inp" id="hs_f">${['রবিবার','সোমবার','মঙ্গলবার','বুধবার','বৃহস্পতিবার','শুক্রবার','শনিবার'].map((x,i)=>`<option value="${i}" ${+h.off===i?'selected':''}>${x}</option>`).join('')}</select></div></div>
+  <label>দেরির বেতন কাটা — গুণক (0 = কাটবে না, 1 = ঘণ্টার বেতন সমান)</label><input class="inp" type="number" step="0.1" id="hs_lx" value="${h.lx||0}">
+  <label>ওভারটাইমের গুণক (সাধারণ 1.5)</label><input class="inp" type="number" step="0.1" id="hs_x" value="${h.otx||1.5}">
+  <label>বেতনের দিন ভাগ (অনুপস্থিতির কাটা = মোট বেতন ÷ এই সংখ্যা × অনুপস্থিত দিন)</label><input class="inp" type="number" id="hs_w" value="${h.wd}">
+  <button class="btn ok" style="margin-top:10px" onclick="hrSetSave()">✓ সেভ</button></div>`;
+}
+function hrSetSave(){D.hr={in:inpv('hs_i'),out:inpv('hs_o'),grace:+inpv('hs_g')||0,off:+inpv('hs_f'),wd:+inpv('hs_w')||26,otx:+inpv('hs_x')||1.5,lx:+inpv('hs_lx')||0};sv();toast('✅ সেভ হয়েছে')}
+
+/* ---------- BS : Top Management Reports ---------- */
+let BSP='mo';
+function bsRange(){
+  const n=new Date(),d0=sod(Date.now());
+  if(BSP==='td')return[d0,Date.now()+1,'আজ'];if(BSP==='7')return[d0-6*864e5,Date.now()+1,'গত ৭ দিন'];
+  if(BSP==='lm')return[new Date(n.getFullYear(),n.getMonth()-1,1).getTime(),new Date(n.getFullYear(),n.getMonth(),1).getTime(),'গত মাস'];
+  if(BSP==='yr')return[new Date(n.getFullYear(),0,1).getTime(),Date.now()+1,'এই বছর'];
+  return[new Date(n.getFullYear(),n.getMonth(),1).getTime(),Date.now()+1,'এই মাস'];
+}
+const bsChips=()=>`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${[['td','আজ'],['7','৭ দিন'],['mo','এই মাস'],['lm','গত মাস'],['yr','এই বছর']].map(c=>`<span class="chip ${BSP===c[0]?'on':''}" onclick="BSP='${c[0]}';render()">${c[1]}</span>`).join('')}</div>`;
+const bar=(v,m,c)=>`<div style="background:var(--bd);border-radius:6px;height:10px;margin-top:3px"><div style="width:${m>0?Math.max(2,Math.round(v/m*100)):0}%;height:10px;border-radius:6px;background:${c||'var(--pri)'}"></div></div>`;
+function bsSales(f,t){return D.sales.filter(s=>s.t>=f&&s.t<t)}
+function vBSDash(){
+  hrInit();const [f,t,lab]=bsRange(),S=bsSales(f,t),p=pnl(f,t),cashBal=r2(sum(D.accounts.filter(a=>a.type==='asset'&&+a.code<1100),a=>acctBal(a.code))),ar=acctBal(AC().ar),ap=-acctBal(AC().ap),stock=r2(sum(D.products,x=>(x.stock||0)*(x.cost||0)));
+  const low=D.products.filter(x=>(x.stock||0)<=(x.min||0)).length,now=Date.now();
+  const ex=D.emp.filter(e=>e.active!==false).reduce((n,e)=>n+[e.iqExp,e.passExp].filter(d=>d&&new Date(d).getTime()-now<60*864e5).length,0);
+  const dueR=r2(sum(D.pr,x=>(D.pc.find(c=>c.id===x.cid)||{}).kind==='in'?toBase(x.amt-x.paid,x.cur):0));
+  const k=(l,v,c)=>`<div class="card" style="margin:0"><small style="color:var(--mut)">${l}</small><div style="font-size:18px;font-weight:800;color:${c||'var(--tx)'}">${v}</div></div>`;
+  const mo=[];for(let i=5;i>=0;i--){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-i);const a=new Date(d.getFullYear(),d.getMonth(),1).getTime(),b=new Date(d.getFullYear(),d.getMonth()+1,1).getTime();mo.push({l:MONTHS[d.getMonth()].slice(0,6),v:sum(bsSales(a,b),s=>s.total),n:pnl(a,b).net})}
+  const mx=Math.max(1,...mo.map(m=>m.v));
+  return `<h2 style="margin:6px 0 8px">📊 Management Dashboard</h2>${bsChips()}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">${k('বিক্রি · '+lab,tk(sum(S,s=>s.total)))}${k('নিট লাভ',tk(p.net),p.net<0?'var(--bad)':'var(--ok)')}${k('মোট লাভ (Gross)',tk(p.gross))}${k('খরচ',tk(p.ex))}${k('ক্যাশ + ব্যাংক',tk(cashBal))}${k('স্টকের মূল্য',tk(stock))}${k('কাস্টমার বাকি',tk(ar))}${k('সাপ্লায়ার দেনা',tk(ap))}</div>
+  <div class="card"><b>গত ৬ মাসের বিক্রি</b>${mo.map(m=>`<div style="margin-top:6px"><div class="tot" style="padding:0"><span>${m.l}</span><span>${tk(m.v)} <small style="color:${m.n<0?'var(--bad)':'var(--ok)'}">(লাভ ${tk(m.n)})</small></span></div>${bar(m.v,mx)}</div>`).join('')}</div>
+  <div class="card"><b>⚠️ নজর দিন</b><div class="tot"><span>কম স্টকের পণ্য</span><b>${bn(low)}টি</b></div><div class="tot"><span>ইকামা/পাসপোর্ট ৬০ দিনে শেষ</span><b>${bn(ex)}টি</b></div><div class="tot"><span>বাকি বাড়ি ভাড়া (দেনা)</span><b>${tk(dueR)}</b></div><div class="tot"><span>অনলাইন অর্ডার অপেক্ষায়</span><b>${bn(D.orders.filter(o=>o.status===0||o.status==='new').length)}টি</b></div></div>`;
+}
+function vBSBr(){
+  hrInit();const [f,t,lab]=bsRange(),S=bsSales(f,t),by={},cs={},ct={BD:0,SA:0,sar:0};
+  S.forEach(s=>{const b=s.br||(s.src==='online'?'অনলাইন':MAIN());by[b]=by[b]||{n:0,v:0};by[b].n++;by[b].v+=s.total;if(s.cashier){cs[s.cname||s.cashier]=cs[s.cname||s.cashier]||{n:0,v:0};cs[s.cname||s.cashier].n++;cs[s.cname||s.cashier].v+=s.total}if(s.sa){ct.SA+=s.total;ct.sar+=s.sa.total}else ct.BD+=s.total});
+  const BR=Object.entries(by).sort((a,b)=>b[1].v-a[1].v),CS=Object.entries(cs).sort((a,b)=>b[1].v-a[1].v),mx=Math.max(1,...BR.map(x=>x[1].v)),mc=Math.max(1,...CS.map(x=>x[1].v));
+  return `<h2 style="margin:6px 0 8px">🏬 Branch & Cashier Report</h2>${bsChips()}
+  <div class="card"><b>🌍 দেশ অনুযায়ী</b><div class="tot"><span>🇧🇩 Bangladesh</span><b>${tk(ct.BD)}</b></div><div class="tot"><span>🇸🇦 Saudi</span><b>${sar(ct.sar)} <small style="color:var(--mut)">(${tk(ct.SA)})</small></b></div></div>
+  <div class="card"><b>ব্রাঞ্চ অনুযায়ী · ${lab}</b>${BR.map(([b,x])=>`<div style="margin-top:6px"><div class="tot" style="padding:0"><span>${esc(b)} <small style="color:var(--mut)">${bn(x.n)} বিল</small></span><b>${tk(x.v)}</b></div>${bar(x.v,mx)}</div>`).join('')||'<div class="empty">বিক্রি নেই</div>'}</div>
+  <div class="card"><b>ক্যাশিয়ার অনুযায়ী</b>${CS.map(([b,x])=>`<div style="margin-top:6px"><div class="tot" style="padding:0"><span>${esc(b)} <small style="color:var(--mut)">${bn(x.n)} বিল</small></span><b>${tk(x.v)}</b></div>${bar(x.v,mc,'#16a34a')}</div>`).join('')||'<div class="empty">ক্যাশিয়ার বিক্রি নেই</div>'}</div>`;
+}
+function vBSProd(){
+  hrInit();const [f,t,lab]=bsRange(),S=bsSales(f,t),m={};
+  S.forEach(s=>s.items.forEach(i=>{const k=i.pid;m[k]=m[k]||{n:i.name,q:0,v:0,c:0};m[k].q+=+i.qty;m[k].v+=+i.lt||i.qty*i.price;m[k].c+=i.qty*(i.cost!=null?i.cost:((P(i.pid)||{}).cost||0))}));
+  const A=Object.values(m).sort((a,b)=>b.v-a.v),top=A.slice(0,10),mx=Math.max(1,...top.map(x=>x.v)),sold=new Set(Object.keys(m).map(Number)),dead=D.products.filter(p=>!sold.has(p.id)&&(p.stock||0)>0).slice(0,10);
+  return `<h2 style="margin:6px 0 8px">🏆 Top Items</h2>${bsChips()}
+  <div class="card"><b>সবচেয়ে বেশি বিক্রি · ${lab}</b>${top.map(x=>`<div style="margin-top:6px"><div class="tot" style="padding:0"><span>${esc(x.n.replace(/ — .*$/,''))} <small style="color:var(--mut)">× ${bn(x.q)}</small></span><b>${tk(x.v)}</b></div>${bar(x.v,mx)}<small style="color:var(--mut)">লাভ ${tk(x.v-x.c)}</small></div>`).join('')||'<div class="empty">বিক্রি নেই</div>'}</div>
+  <div class="card"><b>🐢 এই সময়ে একটাও বিক্রি হয়নি (স্টকে আছে)</b>${dead.map(p=>`<div class="tot"><span>${esc(p.name)}</span><span>স্টক ${bn(p.stock)}</span></div>`).join('')||'<div class="empty">সব বিক্রি হয়েছে 🎉</div>'}</div>`;
+}
+
+/* ---------- GM : General Setup ---------- */
+function vGMCoa(){
+  hrInit();const T=['asset','liability','equity','income','expense'];
+  return hint('Chart of Accounts — হিসাবের তালিকা','সব অ্যাকাউন্ট ও ব্যালেন্স। নতুন অ্যাকাউন্ট যোগ করতে পারবেন।')+
+  T.map(ty=>`<div class="card"><b>${ATYPE[ty]}</b>${D.accounts.filter(a=>a.type===ty).sort((a,b)=>a.code.localeCompare(b.code)).map(a=>`<div class="tot"><span>${esc(a.code)} · ${esc(a.name)}</span><span>${tk(acctBal(a.code))}</span></div>`).join('')}</div>`).join('')+
+  `<div class="card"><b>➕ নতুন অ্যাকাউন্ট</b><div class="row"><div><label>কোড (৪ ডিজিট)</label><input class="inp" id="ca_c" inputmode="numeric"></div><div><label>ধরন</label><select class="inp" id="ca_t">${T.map(t=>`<option value="${t}">${ATYPE[t]}</option>`).join('')}</select></div></div><label>নাম</label><input class="inp" id="ca_n"><button class="btn ok" style="margin-top:8px" onclick="coaAdd()">✓ যোগ করুন</button></div>`;
+}
+function coaAdd(){const c=inpv('ca_c').trim(),n=inpv('ca_n').trim();if(!/^\d{4}$/.test(c)||!n)return toast('৪ ডিজিট কোড ও নাম দিন');if(D.accounts.some(a=>a.code===c))return toast('এই কোড আছে');D.accounts.push({code:c,name:n,type:inpv('ca_t')});sv();render();toast('✅ যোগ হয়েছে')}
+function vGMSec(){
+  return hint('Security — ম্যানেজার পাসওয়ার্ড ও পিন','ম্যানেজার পাসওয়ার্ড বদলান (মুছা/এডিট/আনলকে লাগে)। ক্যাশিয়ারের ক্যানসেল পিন Cashiers - CS এ।')+
+  `<div class="card"><label style="margin-top:0">বর্তমান ম্যানেজার পাসওয়ার্ড</label><div class="row"><input class="inp" type="password" id="sc_o"><button class="btn g fx" style="width:52px;padding:12px 0" onclick="eyeT('sc_o')">👁</button></div>
+  <label>নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label><div class="row"><input class="inp" type="password" id="sc_n"><button class="btn g fx" style="width:52px;padding:12px 0" onclick="eyeT('sc_n')">👁</button></div>
+  <button class="btn ok" style="margin-top:10px" onclick="secSave()">✓ বদলান</button></div>`;
+}
+function eyeT(id){const e=document.getElementById(id);if(e)e.type=e.type==='password'?'text':'password'}
+function secSave(){const o=inpv('sc_o'),n=inpv('sc_n');if(o!==D.set.pass)return toast('❌ বর্তমান পাসওয়ার্ড ভুল');if(n.length<4)return toast('নতুনটা কমপক্ষে ৪ অক্ষর');D.set.pass=n;sv();toast('✅ পাসওয়ার্ড বদলেছে');$('#sc_o').value='';$('#sc_n').value=''}
+
+/* ===== GM basic data (ASE: بيانات اساسية) ===== */
+const sel1=(arr)=>()=>arr;
+const lstOf=k=>{D.ml=D.ml||{};return D.ml[k]=D.ml[k]||[]};
+const ML={
+ hol:{t:'Holidays — ছুটির দিন',h:'সরকারি/দোকানের ছুটি। হাজিরায় এই দিনে ছুটি দেখাবে।',f:[['d','তারিখ','date',1],['n','ছুটির নাম','text',1],['br','ব্রাঞ্চ (ফাঁকা = সব)','sel',0,()=>['',...brs()]]],show:r=>r.d+' · '+r.n+(r.br?' ('+r.br+')':'')},
+ geo_c:{t:'Countries — দেশ',h:'দেশের তালিকা।',f:[['n','দেশের নাম','text',1],['ar','আরবি নাম','text']],show:r=>r.n+(r.ar?' · '+r.ar:'')},
+ geo_r:{t:'Regions — অঞ্চল / বিভাগ',h:'দেশের ভেতরের অঞ্চল (যেমন Asir, Dhaka Division)।',f:[['c','দেশ','sel',1,()=>lstOf('geo_c').map(x=>x.n)],['n','অঞ্চলের নাম','text',1]],show:r=>r.c+' › '+r.n},
+ geo_t:{t:'Cities — শহর',h:'অঞ্চলের ভেতরের শহর (যেমন Abha, Dhaka)।',f:[['r','অঞ্চল','sel',1,()=>lstOf('geo_r').map(x=>x.n)],['n','শহরের নাম','text',1]],show:r=>r.r+' › '+r.n},
+ geo_d:{t:'Districts — এলাকা / পাড়া',h:'শহরের ভেতরের এলাকা।',f:[['t','শহর','sel',1,()=>lstOf('geo_t').map(x=>x.n)],['n','এলাকার নাম','text',1]],show:r=>r.t+' › '+r.n},
+ curr:{t:'Currencies — মুদ্রা',h:'মুদ্রা ও ৳ এর বিপরীতে রেট। SAR এর রেট Settings এর "SAR→৳" থেকে চলে।',f:[['c','কোড (SAR)','text',1],['n','নাম','text',1],['r','১ = কত ৳','number',1]],show:r=>r.c+' · '+r.n+' · ১ = ৳'+(r.c==='SAR'?fxR():r.r)},
+ nat:{t:'Nationalities — জাতীয়তা',h:'কর্মচারী যোগ করার সময় এখান থেকে বাছা যায়।',f:[['n','জাতীয়তা','text',1],['ar','আরবি','text']],show:r=>r.n+(r.ar?' · '+r.ar:'')},
+ ship:{t:'Shipping Companies — কুরিয়ার / শিপিং',h:'অনলাইন অর্ডার পাঠানোর কুরিয়ার কোম্পানি।',f:[['n','কোম্পানি','text',1],['ph','ফোন','text'],['fee','ডেলিভারি চার্জ','number']],show:r=>r.n+(r.ph?' · '+r.ph:'')+(r.fee?' · ৳'+r.fee:'')},
+ drv:{t:'Drivers — ড্রাইভার / ডেলিভারি ম্যান',h:'ডেলিভারি করা লোকজন।',f:[['n','নাম','text',1],['ph','ফোন','text'],['id','ইকামা / আইডি','text'],['car','গাড়ি / বাইক নং','text']],show:r=>r.n+(r.ph?' · '+r.ph:'')+(r.car?' · '+r.car:'')},
+ unit:{t:'Item Units — আইটেম ইউনিট',h:'পিস, ডজন, সেট, কেজি ইত্যাদি।',f:[['n','ইউনিট','text',1],['ar','আরবি','text'],['q','কত পিস (১ ইউনিটে)','number']],show:r=>r.n+(r.ar?' · '+r.ar:'')+(r.q?' · '+r.q+' pcs':'')}
+};
+const MLseed={geo_c:[{n:'Bangladesh',ar:'بنغلاديش'},{n:'Saudi Arabia',ar:'السعودية'}],curr:[{c:'BDT',n:'Bangladeshi Taka',r:1},{c:'SAR',n:'Saudi Riyal',r:32},{c:'USD',n:'US Dollar',r:122}],nat:[{n:'Bangladeshi',ar:'بنغلاديشي'},{n:'Saudi',ar:'سعودي'},{n:'Indian',ar:'هندي'},{n:'Pakistani',ar:'باكستاني'},{n:'Egyptian',ar:'مصري'},{n:'Yemeni',ar:'يمني'}],unit:[{n:'Piece',ar:'قطعة',q:1},{n:'Dozen',ar:'دزينة',q:12},{n:'Set',ar:'طقم',q:1},{n:'Pair',ar:'زوج',q:2},{n:'Box',ar:'علبة',q:1}]};
+let MLE=null;
+function vML(k){
+  const M=ML[k];if(MLseed[k]&&!lstOf(k).length&&!(D.mlS&&D.mlS[k])){D.mlS=D.mlS||{};D.mlS[k]=1;D.ml[k]=JSON.parse(JSON.stringify(MLseed[k]));sv()}
+  const L=lstOf(k),e=MLE&&MLE.k===k?L[MLE.i]:null;
+  return hint(M.t,M.h)+`<div class="card">${L.map((r,i)=>`<div class="tot"><span>${esc(M.show(r))}</span><span><button class="btn g sm" onclick="mlEdit('${k}',${i})">✏️</button> <button class="btn g sm" style="color:var(--bad)" onclick="mlDel('${k}',${i})">🗑️</button></span></div>`).join('')||'<div class="empty">খালি</div>'}</div>
+  <div class="card"><b>${e?'✏️ এডিট':'➕ নতুন'}</b>${M.f.map(f=>{const v=e?e[f[0]]:'';const id='ml_'+f[0];
+   if(f[2]==='sel')return `<label>${f[1]}</label><select class="inp" id="${id}">${f[4]().map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+   return `<label>${f[1]}</label><input class="inp" id="${id}" type="${f[2]}" value="${esc(v??'')}">`}).join('')}
+  <button class="btn ok" style="margin-top:10px" onclick="mlSave('${k}')">✓ ${e?'আপডেট':'যোগ করুন'}</button>${e?`<button class="btn g" style="margin-top:8px" onclick="MLE=null;render()">বাতিল</button>`:''}</div>`;
+}
+function mlEdit(k,i){MLE={k,i};render();scrollTo(0,document.body.scrollHeight)}
+function mlDel(k,i){if(!confirm('মুছবেন?'))return;lstOf(k).splice(i,1);MLE=null;sv();render()}
+function mlSave(k){
+  const M=ML[k],o={};for(const f of M.f){let v=inpv('ml_'+f[0]);if(f[2]==='number')v=+v||0;if(f[3]&&(v===''||v===0&&f[2]!=='number'))return toast(f[1]+' দিন');o[f[0]]=typeof v==='string'?v.trim():v}
+  const L=lstOf(k);if(MLE&&MLE.k===k){L[MLE.i]=o}else L.push(o);
+  if(k==='curr'&&o.c==='SAR'){D.set.fx=o.r}
+  MLE=null;sv();render();toast('✅ সেভ হয়েছে');
+}
+function vGMBr(){
+  return hint('Accounting and Stock Branches — ব্রাঞ্চ','হিসাব ও স্টকের ব্রাঞ্চ/কস্ট সেন্টার। দেশ (BD/Saudi) ঠিক করতে Settings এ যান।')+
+  `<div class="card">${brs().map((b,i)=>`<div class="tot"><span>${i+1}. ${esc(b)}</span><span>${((D.cfg.cty||{})[b]||'BD')==='SA'?'🇸🇦':'🇧🇩'}</span></div>`).join('')}</div>
+  <div class="card"><b>➕ নতুন ব্রাঞ্চ</b><label>নাম</label><input class="inp" id="br_n"><button class="btn ok" style="margin-top:8px" onclick="brAdd()">✓ যোগ করুন</button></div>`;
+}
+function brAdd(){const n=inpv('br_n').trim();if(!n)return toast('নাম দিন');if(brs().includes(n))return toast('এই নাম আছে');D.cfg.cc.push(n);sv();render();toast('✅ যোগ হয়েছে')}
+/* Banks */
+function vGMBank(){
+  const L=lstOf('bank');
+  return hint('Banks — ব্যাংক','ব্যাংক যোগ করলে হিসাবে নতুন অ্যাকাউন্ট খোলে, টাকা জমা/তোলায় বাছা যায়।')+
+  `<div class="card">${L.map(b=>`<div class="tot"><span>${esc(b.n)}<br><small style="color:var(--mut)">${esc(b.no||'')} ${esc(b.iban||'')} · অ্যাকাউন্ট ${esc(b.acc)}</small></span><b>${tk(acctBal(b.acc))}</b></div>`).join('')||'<div class="empty">কোনো ব্যাংক নেই (Al Rajhi, SNB ডিফল্ট অ্যাকাউন্টে আছে)</div>'}</div>
+  <div class="card"><b>➕ নতুন ব্যাংক</b><label>ব্যাংকের নাম</label><input class="inp" id="bk_n"><div class="row"><div><label>অ্যাকাউন্ট নং</label><input class="inp" id="bk_a"></div><div><label>IBAN</label><input class="inp" id="bk_i"></div></div><button class="btn ok" style="margin-top:8px" onclick="bankAdd()">✓ যোগ করুন</button></div>`;
+}
+function bankAdd(){
+  const n=inpv('bk_n').trim();if(!n)return toast('ব্যাংকের নাম দিন');
+  let c=1024;while(D.accounts.some(a=>a.code===String(c)))c++;if(c>=1100)return toast('আর ব্যাংক অ্যাকাউন্ট খালি নেই');
+  D.accounts.push({code:String(c),name:n,type:'asset'});lstOf('bank').push({n,no:inpv('bk_a'),iban:inpv('bk_i'),acc:String(c)});sv();render();toast('✅ ব্যাংক যোগ হয়েছে');
+}
+/* Cheques */
+function numWords(n){
+  const o=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],t=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+  const h=x=>x<20?o[x]:x<100?t[Math.floor(x/10)]+(x%10?' '+o[x%10]:''):o[Math.floor(x/100)]+' Hundred'+(x%100?' '+h(x%100):'');
+  n=Math.floor(n);if(!n)return 'Zero';const P=[[1e9,'Billion'],[1e6,'Million'],[1e3,'Thousand'],[1,'']];let s='';
+  P.forEach(([v,l])=>{const q=Math.floor(n/v);if(q){s+=(s?' ':'')+h(q)+(l?' '+l:'');n-=q*v}});return s;
+}
+function vGMChq(){
+  const L=lstOf('chq').slice().reverse().slice(0,15);
+  return hint('Cheque Printing — চেক প্রিন্ট','ব্যাংক, নাম, টাকা ও তারিখ দিন। প্রিন্টে টাকার অক্ষরে লেখাও আসে। প্রিন্টের পর রেকর্ড থাকে (হিসাবে এন্ট্রি হয় না — ভাউচার আলাদা)।')+
+  `<div class="card"><label style="margin-top:0">ব্যাংক</label><select class="inp" id="ck_b">${['Al Rajhi Bank','SNB Bank',...lstOf('bank').map(b=>b.n)].map(x=>`<option>${esc(x)}</option>`).join('')}</select>
+  <div class="row"><div><label>চেক নং</label><input class="inp" id="ck_no"></div><div><label>তারিখ</label><input class="inp" type="date" id="ck_d" value="${dkey(Date.now())}"></div></div>
+  <label>যাকে (Payee)</label><input class="inp" id="ck_p"><div class="row"><div><label>টাকা</label><input class="inp" type="number" id="ck_a"></div><div><label>মুদ্রা</label><select class="inp" id="ck_c"><option>SAR</option><option>BDT</option></select></div></div>
+  <button class="btn ok" style="margin-top:10px" onclick="chqPrint()">🖨️ প্রিন্ট করুন</button></div>`+
+  (L.length?`<div class="card"><b>সাম্প্রতিক চেক</b>${L.map(c=>`<div class="tot"><span>${esc(c.no||'-')} · ${esc(c.p)}<br><small style="color:var(--mut)">${esc(c.b)} · ${esc(c.d)}</small></span><b>${c.c} ${c.a}</b></div>`).join('')}</div>`:'');
+}
+function chqPrint(){
+  const a=+inpv('ck_a'),p=inpv('ck_p').trim();if(!(a>0)||!p)return toast('নাম ও টাকা দিন');
+  const c={b:inpv('ck_b'),no:inpv('ck_no'),d:inpv('ck_d'),p,a,c:inpv('ck_c'),t:Date.now()};lstOf('chq').push(c);sv();
+  const dec=Math.round((a-Math.floor(a))*100),w=numWords(a)+(c.c==='SAR'?' Riyals':' Taka')+(dec?' and '+dec+'/100':'')+' Only';
+  printArea(`<div style="padding:16px;font-family:system-ui,sans-serif"><div style="border:2px solid #333;border-radius:6px;padding:14px;font-size:14px">
+  <div style="display:flex;justify-content:space-between"><b>${esc(c.b)}</b><span>Date: ${esc(c.d)}</span></div>
+  <div style="margin-top:18px">Pay: <b>${esc(p)}</b></div><div style="margin-top:10px;border-bottom:1px dotted #555;padding-bottom:4px">${esc(w)}</div>
+  <div style="display:flex;justify-content:space-between;margin-top:18px"><b style="border:1px solid #333;padding:4px 12px">${c.c} ${a.toFixed(2)}</b><span>Cheque No: ${esc(c.no)}</span></div>
+  <div style="margin-top:36px;text-align:right">${esc(D.set.shop||'')}<br><small>Authorised Signature</small></div></div></div>`,'cheque-'+(c.no||Date.now()));
+  render();
+}
+/* Hijri */
+function vGMHij(){
+  const f=(d,l)=>new Intl.DateTimeFormat(l,{calendar:'islamic-umalqura',day:'numeric',month:'long',year:'numeric'}).format(d);
+  const d0=inpv('hj_d')||dkey(Date.now()),dt=new Date(d0+'T12:00');
+  return hint('Hijri Calendar — হিজরি ক্যালেন্ডার','যেকোনো ইংরেজি তারিখের হিজরি তারিখ। ZATCA ইনভয়েসে হিজরি তারিখ লাগলে কাজে দেয়।')+
+  `<div class="card"><div class="tot"><span>আজ (ইংরেজি)</span><b>${new Date().toLocaleDateString('en-GB')}</b></div><div class="tot"><span>আজ (হিজরি)</span><b>${esc(f(new Date(),'en'))}</b></div><div class="tot"><span></span><b dir="rtl">${esc(f(new Date(),'ar-SA'))}</b></div></div>
+  <div class="card"><label style="margin-top:0">তারিখ বেছে নিন</label><input class="inp" type="date" id="hj_d" value="${d0}" onchange="render()"><div class="tot"><span>হিজরি</span><b>${esc(f(dt,'en'))}</b></div><div class="tot"><span></span><b dir="rtl">${esc(f(dt,'ar-SA'))}</b></div></div>`;
+}
+
+/* ===== BS reports (ASE: تقارير) ===== */
+const n2=x=>(Math.round((+x||0)*100)/100).toLocaleString('en-US');
+const ilt=i=>+i.lt||(+i.qty*+i.price||0),inet=i=>i.net!=null?+i.net:ilt(i),icost=i=>i.cost!=null?+i.cost:((P(i.pid)||{}).cost||0);
+const pct=(a,b)=>b?r2(a/b*100):0;
+function soldBy(S,kf){const m={};S.forEach(s=>s.items.forEach(i=>{const kk=kf?kf(i,s):i.pid,o=m[kk]=m[kk]||{k:kk,n:kk,q:0,v:0,c:0,pid:i.pid};if(!kf)o.n=i.name;o.q+=+i.qty;o.v+=inet(i);o.c+=i.qty*icost(i)}));return Object.values(m).map(o=>Object.assign(o,{p:r2(o.v-o.c),m:pct(o.v-o.c,o.v)}))}
+const billFin=s=>{const v=sum(s.items,inet),c=sum(s.items,i=>i.qty*icost(i));return{v:r2(v),c:r2(c),p:r2(v-c),m:pct(v-c,v)}};
+const dl=t=>new Date(t).toLocaleDateString('en-GB');
+const BREP={
+ bs_day:{g:'P',t:'Daily Sales with Cost and Profit',a:'দিন অনুযায়ী বিক্রি, খরচ ও লাভ',cols:[['d','তারিখ','s'],['b','বিল','n',1],['v','বিক্রি (ভ্যাট ছাড়া)','m',1],['c','ক্রয়মূল্য','m',1],['p','লাভ','m',1],['m','লাভ %','p']],rows:(S)=>{const m={};S.forEach(s=>{const f=billFin(s),k=dkey(s.t),o=m[k]=m[k]||{d:k,b:0,v:0,c:0,p:0};o.b++;o.v+=f.v;o.c+=f.c;o.p+=f.p});return Object.values(m).sort((a,b)=>a.d<b.d?1:-1).map(o=>Object.assign(o,{m:pct(o.p,o.v)}))}},
+ bs_dt:{g:'P',t:'Sales Detail with Cost and Profit',a:'প্রতি বিলের বিক্রি, খরচ ও লাভ',cols:[['id','বিল','s'],['d','তারিখ','s'],['br','ব্রাঞ্চ','s'],['by','ক্যাশিয়ার','s'],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','লাভ','m',1],['m','%','p']],rows:S=>S.slice().sort((a,b)=>b.t-a.t).map(s=>{const f=billFin(s);return{id:String(s.id),d:dl(s.t),br:s.br||(s.src==='online'?'অনলাইন':MAIN()),by:s.cname||s.cashier||'',v:f.v,c:f.c,p:f.p,m:f.m}})},
+ bs_bel:{g:'P',t:'Invoices Sold Below Cost',a:'যে বিলে ক্ষতি হয়েছে',cols:[['id','বিল','s'],['d','তারিখ','s'],['br','ব্রাঞ্চ','s'],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','ক্ষতি','m',1]],rows:S=>S.map(s=>{const f=billFin(s);return{s,f}}).filter(x=>x.f.p<0).map(({s,f})=>({id:String(s.id),d:dl(s.t),br:s.br||MAIN(),v:f.v,c:f.c,p:f.p}))},
+ bs_ibc:{g:'P',t:'Items Sold Below Cost',a:'ক্রয়মূল্যের কমে বিক্রি হওয়া আইটেম',cols:[['id','বিল','s'],['d','তারিখ','s'],['n','আইটেম','s'],['q','সংখ্যা','n',1],['up','বিক্রয় দাম','m'],['uc','ক্রয় দাম','m'],['l','ক্ষতি','m',1]],rows:S=>{const o=[];S.forEach(s=>s.items.forEach(i=>{const up=i.qty?inet(i)/i.qty:0,uc=icost(i);if(up<uc-0.005)o.push({id:String(s.id),d:dl(s.t),n:i.name,q:+i.qty,up:r2(up),uc:r2(uc),l:r2((uc-up)*i.qty)})}));return o}},
+ bs_pbc:{g:'P',t:'Items Priced Below Cost',a:'যে আইটেমের দাম ক্রয়মূল্যের কম',nop:1,cols:[['n','আইটেম','s'],['pr','বিক্রয় দাম','m'],['c','ক্রয়মূল্য','m'],['df','ঘাটতি','m'],['st','স্টক','n']],rows:()=>D.products.filter(p=>(p.price||0)<(p.cost||0)).map(p=>({n:p.name,pr:p.price||0,c:p.cost||0,df:r2((p.cost||0)-(p.price||0)),st:p.stock||0}))},
+ bs_isc:{g:'P',t:'Item Sales with Cost and Profit',a:'আইটেম ধরে বিক্রি, খরচ ও লাভ',cols:[['n','আইটেম','s'],['q','সংখ্যা','n',1],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','লাভ','m',1],['m','%','p']],rows:S=>soldBy(S).sort((a,b)=>b.p-a.p)},
+ bs_hi:{g:'P',t:'Items with Highest Profit %',a:'সবচেয়ে বেশি লাভ % এর আইটেম (টপ ২০)',cols:[['n','আইটেম','s'],['q','সংখ্যা','n'],['v','বিক্রি','m'],['p','লাভ','m'],['m','লাভ %','p']],rows:S=>soldBy(S).filter(x=>x.v>0).sort((a,b)=>b.m-a.m).slice(0,20)},
+ bs_lo:{g:'P',t:'Items with Lowest Profit %',a:'সবচেয়ে কম লাভ % এর আইটেম (২০টি)',cols:[['n','আইটেম','s'],['q','সংখ্যা','n'],['v','বিক্রি','m'],['p','লাভ','m'],['m','লাভ %','p']],rows:S=>soldBy(S).filter(x=>x.v>0).sort((a,b)=>a.m-b.m).slice(0,20)},
+ bs_mc:{g:'P',t:'Profit by Main Categories',a:'মূল ক্যাটাগরি ধরে লাভ',cols:[['n','ক্যাটাগরি','s'],['q','সংখ্যা','n',1],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','লাভ','m',1],['m','%','p']],rows:S=>soldBy(S,i=>i.cat||'অন্যান্য').sort((a,b)=>b.p-a.p)},
+ bs_sc:{g:'P',t:'Profit by Sub-categories',a:'উপ-ক্যাটাগরি ধরে লাভ',cols:[['n','ক্যাটাগরি › উপ','s'],['q','সংখ্যা','n',1],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','লাভ','m',1],['m','%','p']],rows:S=>soldBy(S,i=>(i.cat||'অন্যান্য')+' › '+(i.sub||'-')).sort((a,b)=>b.p-a.p)},
+ bs_cost:{g:'P',t:'Cost Analysis by Branch',a:'ব্রাঞ্চ ধরে খরচ ও লাভ',cols:[['n','ব্রাঞ্চ','s'],['b','বিল','n',1],['v','বিক্রি','m',1],['c','খরচ','m',1],['p','লাভ','m',1],['m','%','p']],rows:S=>{const m={};S.forEach(s=>{const f=billFin(s),k=s.br||(s.src==='online'?'অনলাইন':MAIN()),o=m[k]=m[k]||{n:k,b:0,v:0,c:0,p:0};o.b++;o.v+=f.v;o.c+=f.c;o.p+=f.p});return Object.values(m).map(o=>Object.assign(o,{m:pct(o.p,o.v)}))}},
+ bs_pos:{g:'S',t:'Invoices with Specific Value',a:'নির্দিষ্ট টাকার মধ্যে বিল (ফিল্টার)',filt:'amt',cols:[['id','বিল','s'],['d','তারিখ','s'],['br','ব্রাঞ্চ','s'],['by','ক্যাশিয়ার','s'],['t','মোট','m',1]],rows:(S)=>{const mn=+(BSF.min||0),mx=+(BSF.max||0)||1e12;return S.filter(s=>s.total>=mn&&s.total<=mx).sort((a,b)=>b.total-a.total).map(s=>({id:String(s.id),d:dl(s.t),br:s.br||MAIN(),by:s.cname||s.cashier||'',t:s.total}))}},
+ bs_spd:{g:'S',t:'Item Movement Speed',a:'আইটেমের বিক্রির গতি ও স্টক কত দিন চলবে',cols:[['n','আইটেম','s'],['q','বিক্রি','n'],['pd','প্রতিদিন','n'],['st','স্টক','n'],['dc','স্টক চলবে (দিন)','n']],rows:(S,days)=>soldBy(S).map(x=>{const p=P(x.pid)||{},pd=r2(x.q/days);return{n:x.n,q:x.q,pd,st:p.stock||0,dc:pd>0?Math.round((p.stock||0)/pd):999}}).sort((a,b)=>b.pd-a.pd)},
+ bs_ss:{g:'S',t:'Sales and Stock for Period',a:'সময়ে বিক্রি বনাম বর্তমান স্টক',cols:[['n','আইটেম','s'],['q','বিক্রি','n',1],['st','বর্তমান স্টক','n',1],['sv','স্টকের মূল্য','m',1]],rows:S=>{const m={};soldBy(S).forEach(x=>m[x.pid]=x);return D.products.map(p=>({n:p.name,q:(m[p.id]||{}).q||0,st:p.stock||0,sv:r2((p.stock||0)*(p.cost||0))})).filter(x=>x.q||x.st).sort((a,b)=>b.q-a.q)}},
+ bs_mov:{g:'K',t:'Moving Items',a:'যেসব আইটেম বিক্রি হয়েছে (বেশি থেকে কম)',cols:[['n','আইটেম','s'],['q','সংখ্যা','n',1],['v','বিক্রি','m',1],['st','স্টক','n']],rows:S=>soldBy(S).sort((a,b)=>b.q-a.q).map(x=>Object.assign(x,{st:(P(x.pid)||{}).stock||0}))},
+ bs_dead:{g:'K',t:'Stagnant Items',a:'এই সময়ে একটাও বিক্রি হয়নি, স্টকে আছে',cols:[['n','আইটেম','s'],['st','স্টক','n',1],['cv','ক্রয়মূল্যে আটকা','m',1],['rv','বিক্রয়মূল্যে','m',1]],rows:S=>{const sd=new Set(soldBy(S).map(x=>x.pid));return D.products.filter(p=>!sd.has(p.id)&&(p.stock||0)>0).map(p=>({n:p.name,st:p.stock,cv:r2(p.stock*(p.cost||0)),rv:r2(p.stock*(p.price||0))})).sort((a,b)=>b.cv-a.cv)}},
+ bs_trn:{g:'K',t:'Stock Turnover',a:'স্টক ঘূর্ণন — কত গুণ ঘুরেছে',cols:[['n','আইটেম','s'],['c','বিক্রির খরচ','m',1],['sv','স্টকের মূল্য','m',1],['tr','ঘূর্ণন (গুণ)','n']],rows:S=>soldBy(S).map(x=>{const p=P(x.pid)||{},sv=r2((p.stock||0)*(p.cost||0));return{n:x.n,c:r2(x.c),sv,tr:sv>0?r2(x.c/sv):0}}).sort((a,b)=>b.tr-a.tr)},
+ bs_hp:{g:'K',t:'Purchases Higher than Last Purchase',a:'আগের ক্রয়ের চেয়ে বেশি দামে কেনা',nop:1,cols:[['d','তারিখ','s'],['n','আইটেম','s'],['s','সাপ্লায়ার','s'],['o','আগের দাম','m'],['w','নতুন দাম','m'],['u','বৃদ্ধি %','p']],rows:()=>{const last={},o=[];D.purchases.slice().sort((a,b)=>a.t-b.t).forEach(x=>{const l=last[x.pid];if(l!=null&&x.cost>l+0.005)o.push({d:dl(x.t),n:x.name,s:x.supplier||'',o:l,w:x.cost,u:pct(x.cost-l,l)});last[x.pid]=x.cost});return o.reverse()}},
+ bs_stv:{g:'K',t:'Item Balances with Cost and Price',a:'আইটেম ব্যালেন্স — ক্রয় ও বিক্রয় মূল্যসহ',nop:1,cols:[['n','আইটেম','s'],['st','স্টক','n',1],['c','ক্রয় দাম','m'],['pr','বিক্রয় দাম','m'],['cv','স্টকের ক্রয়মূল্য','m',1],['rv','স্টকের বিক্রয়মূল্য','m',1],['ep','সম্ভাব্য লাভ','m',1]],rows:()=>D.products.filter(p=>(p.stock||0)!==0).map(p=>({n:p.name,st:p.stock,c:p.cost||0,pr:p.price||0,cv:r2(p.stock*(p.cost||0)),rv:r2(p.stock*(p.price||0)),ep:r2(p.stock*((p.price||0)-(p.cost||0)))}))},
+ bs_sup:{g:'K',t:'Supplier Balances and Purchases',a:'সাপ্লায়ার ধরে ক্রয়, পরিশোধ ও বাকি',nop:1,cols:[['n','সাপ্লায়ার','s'],['b','ক্রয় (বার)','n',1],['t','মোট ক্রয়','m',1],['pd','পরিশোধ','m',1],['du','বাকি','m',1]],rows:()=>{const m={};D.purchases.forEach(x=>{const k=x.supplier||'(নাম নেই)',o=m[k]=m[k]||{n:k,b:0,t:0,pd:0};o.b++;o.t+=x.total||0;o.pd+=(x.paidAmt||0)+(x.adj||0)});return Object.values(m).map(o=>Object.assign(o,{du:r2(o.t-o.pd)})).sort((a,b)=>b.du-a.du)}},
+ bs_stm:{g:'K',t:'Total Stock Movements',a:'স্টক নড়াচড়া — ধরন অনুযায়ী',cols:[['ty','ধরন','s'],['b','বার','n',1],['qi','ঢুকেছে','n',1],['qo','বেরিয়েছে','n',1],['v','মূল্য','m',1]],rows:(S,d,f,t)=>{const m={};D.stockLog.filter(x=>x.t>=f&&x.t<t).forEach(x=>{const o=m[x.type]=m[x.type]||{ty:x.type,b:0,qi:0,qo:0,v:0};o.b++;if(x.qty>0)o.qi+=x.qty;else o.qo+=-x.qty;o.v+=x.qty*(x.cost||0)});return Object.values(m)}},
+ bs_cus:{g:'A',t:'Customers Sales and Receivables',a:'কাস্টমার ধরে বিক্রি ও বাকি',cols:[['n','কাস্টমার','s'],['b','বিল','n',1],['t','মোট বিক্রি','m',1],['du','বাকিতে','m',1]],rows:S=>{const m={};S.forEach(s=>{const k=s.cust||'(ওয়াক-ইন)',o=m[k]=m[k]||{n:k,b:0,t:0,du:0};o.b++;o.t+=s.total;if(s.method==='due')o.du+=s.total});return Object.values(m).sort((a,b)=>b.t-a.t)}},
+ bs_nom:{g:'A',t:'Accounts without Movement',a:'এই সময়ে যে অ্যাকাউন্টে কোনো লেনদেন হয়নি',cols:[['c','কোড','s'],['n','অ্যাকাউন্ট','s'],['b','ব্যালেন্স','m']],rows:(S,d,f,t)=>{const u=new Set();D.journal.filter(e=>e.posted&&e.t>=f&&e.t<t).forEach(e=>e.lines.forEach(l=>u.add(l.a)));return D.accounts.filter(a=>!u.has(a.code)).map(a=>({c:a.code,n:a.name,b:acctBal(a.code)}))}},
+ bs_bkd:{g:'A',t:'Daily Cash and Bank Balances',a:'দিন অনুযায়ী ক্যাশ + ব্যাংক জমা, খরচ ও ব্যালেন্স',cols:[['d','তারিখ','s'],['i','জমা','m',1],['o','খরচ','m',1],['b','ক্লোজিং ব্যালেন্স','m']],rows:(S,d,f,t)=>{const B=new Set(D.accounts.filter(a=>a.type==='asset'&&+a.code<1100).map(a=>a.code));let op=0;const m={};D.journal.filter(e=>e.posted).forEach(e=>e.lines.forEach(l=>{if(!B.has(l.a))return;if(e.t<f)op+=l.d-l.c;else if(e.t<t){const k=dkey(e.t),o=m[k]=m[k]||{d:k,i:0,o:0};o.i+=l.d;o.o+=l.c}}));let b=op;return Object.keys(m).sort().map(k=>{const o=m[k];b+=o.i-o.o;o.b=r2(b);return o})}},
+ bs_cl:{g:'U',t:'Cancelled Cashier Invoices',a:'ক্যাশিয়ারের ক্যানসেল করা বিল / আইটেম',cols:[['cn','CN','s'],['d','তারিখ','s'],['by','ক্যাশিয়ার','s'],['no','বিল','s'],['it','আইটেম','s'],['t','টাকা','m',1]],rows:(S,d,f,t)=>(D.cashLog||[]).filter(x=>x.t>=f&&x.t<t).map(x=>({cn:x.cn||'',d:dl(x.t),by:x.cname||x.cuser||'',no:x.no||String(x.id||''),it:(x.li||[]).map(i=>i.n+' ×'+i.q).join(', '),t:+x.total||0}))},
+ bs_up:{g:'U',t:'Entries Not Posted to Accounts',a:'যে এন্ট্রি হিসাবে পোস্ট হয়নি',nop:1,cols:[['no','এন্ট্রি','s'],['d','তারিখ','s'],['ds','বিবরণ','s'],['t','টাকা','m',1]],rows:()=>D.journal.filter(e=>!e.posted).map(e=>({no:e.no,d:dl(e.t),ds:e.desc,t:r2(sum(e.lines,l=>l.d))}))},
+ bs_pc:{g:'U',t:'Price Change Monitoring',a:'কে কখন কোন আইটেমের দাম বদলেছে',cols:[['d','তারিখ','s'],['n','আইটেম','s'],['o','আগে','m'],['w','এখন','m'],['s','কোথা থেকে','s'],['b','ব্রাঞ্চ','s']],rows:(S,d,f,t)=>(D.st.plog||[]).filter(x=>x.t>=f&&x.t<t).map(x=>({d:dl(x.t),n:x.name,o:x.old,w:x.nw,s:x.src||'',b:x.br||''}))}
+};
+let BSF={min:'',max:''};
+function repTable(R,rows){
+  const th='style="border:1px solid var(--bd);padding:5px 6px;text-align:left;white-space:nowrap;background:var(--card)"',td='style="border:1px solid var(--bd);padding:5px 6px;white-space:nowrap"';
+  const f=(c,v)=>c[2]==='m'?n2(v):c[2]==='p'?n2(v)+'%':c[2]==='n'?n2(v):esc(v??'');
+  const T=R.cols.some(c=>c[3]);
+  return `<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><tr>${R.cols.map(c=>`<th ${th}>${c[1]}</th>`).join('')}</tr>${rows.map(r=>`<tr>${R.cols.map(c=>`<td ${td} ${c[2]!=='s'?'align="right"':''}>${f(c,r[c[0]])}</td>`).join('')}</tr>`).join('')}${T?`<tr>${R.cols.map((c,i)=>`<td ${td} ${c[2]!=='s'?'align="right"':''}><b>${c[3]?f(c,sum(rows,r=>+r[c[0]]||0)):(i===0?'মোট':'')}</b></td>`).join('')}</tr>`:''}</table></div>`;
+}
+function repView(k){
+  hrInit();const R=BREP[k],[f,t,lab]=bsRange(),days=Math.max(1,Math.round((Math.min(t,Date.now())-f)/864e5)),S=bsSales(f,t),rows=R.rows(S,days,f,t).slice(0,500);
+  window._rep={k,rows};
+  const flt=R.filt?`<div class="card row"><div><label style="margin-top:0">কম পক্ষে</label><input class="inp" type="number" value="${BSF.min}" onchange="BSF.min=this.value;render()"></div><div><label style="margin-top:0">সর্বোচ্চ</label><input class="inp" type="number" value="${BSF.max}" onchange="BSF.max=this.value;render()"></div></div>`:'';
+  return `<h2 style="margin:6px 0 4px">${R.t}</h2><small style="color:var(--mut)">${R.a}${R.nop?'':' · '+lab}</small>${R.nop?'':'<div style="height:8px"></div>'+bsChips()}${flt}
+  <div class="card" style="margin-top:8px">${rows.length?repTable(R,rows):'<div class="empty">কোনো তথ্য নেই</div>'}${rows.length?`<button class="btn g" style="margin-top:10px" onclick="repPrint('${k}')">🖨️ প্রিন্ট / PDF</button>`:''}</div>`;
+}
+function repPrint(k){
+  const R=BREP[k],rows=(window._rep||{}).rows||[],[f,t,lab]=bsRange();
+  printArea(`<div style="padding:12px;font-size:11px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>${R.t}</b>${R.nop?'':' · '+lab} · ${new Date().toLocaleDateString('en-GB')}<hr>${repTable(R,rows).replace(/var\(--bd\)/g,'#888').replace(/var\(--card\)/g,'#eee')}</div>`,k);
+}
+function vBSItem(){
+  hrInit();const [f,t,lab]=bsRange(),pid=+(MSEL.bsi||(D.products[0]||{}).id),p=P(pid)||{},S=bsSales(f,t),x=soldBy(S).find(z=>z.pid===pid)||{q:0,v:0,c:0,p:0,m:0},pu=D.purchases.filter(z=>z.pid===pid&&z.t>=f&&z.t<t),lg=D.stockLog.filter(z=>z.pid===pid).slice(0,15);
+  return `<h2 style="margin:6px 0 4px">Comprehensive Item Report</h2><small style="color:var(--mut)">একটা আইটেমের পুরো হিসাব</small><div style="height:8px"></div>${bsChips()}
+  <div class="card"><select class="inp" onchange="MSEL.bsi=this.value;render()">${D.products.map(q=>`<option value="${q.id}" ${q.id===pid?'selected':''}>${esc(q.name)}</option>`).join('')}</select>
+  <div class="tot"><span>বর্তমান স্টক</span><b>${n2(p.stock||0)}</b></div><div class="tot"><span>ক্রয় দাম / বিক্রয় দাম</span><b>${n2(p.cost||0)} / ${n2(p.price||0)}</b></div>
+  <div class="tot"><span>${lab} বিক্রি (সংখ্যা)</span><b>${n2(x.q)}</b></div><div class="tot"><span>বিক্রয় / খরচ</span><b>${n2(x.v)} / ${n2(x.c)}</b></div><div class="tot b"><span>লাভ</span><b>${n2(x.p)} (${x.m}%)</b></div><div class="tot"><span>ক্রয় (সংখ্যা)</span><b>${n2(sum(pu,z=>z.qty))}</b></div></div>
+  <div class="card"><b>সাম্প্রতিক স্টক নড়াচড়া</b>${lg.map(z=>`<div class="tot"><span>${dl(z.t)} · ${esc(z.type)}<br><small style="color:var(--mut)">${esc(z.note||'')}</small></span><b>${z.qty>0?'+':''}${n2(z.qty)}</b></div>`).join('')||'<div class="empty">নেই</div>'}</div>`;
+}
+
+/* ---------- AS : Fixed Assets (full, ASE-style) ---------- */
+const faMon=a=>a.life>0?(a.cost-a.salvage-(a.ob||0))/(a.life*12):0;
+const faNBV=a=>r2(a.cost-(a.acc||0));
+const asA=()=>Object.assign({fa:'1400',ad:'1410',de:'5160',gain:'4200',loss:'5190',cap:'3000'},(D.set&&D.set.asAcc)||{});
+Object.assign(ML,{
+ astype:{t:'Asset Types — সম্পদের ধরন',h:'সম্পদের ধরন, ডিফল্ট আয়ু ও স্ক্র্যাপ %। সম্পদ যোগ করার সময় নিজে বসে যায়।',f:[['n','ধরন','text',1],['life','আয়ু (বছর)','number',1],['sv','স্ক্র্যাপ %','number']],show:r=>r.n+' · '+r.life+' বছর'+(r.sv?' · স্ক্র্যাপ '+r.sv+'%':'')},
+ asloc:{t:'Asset Locations — সম্পদের স্থান',h:'সম্পদ কোথায় রাখা (দোকানের কাউন্টার, গুদাম, অফিস…)।',f:[['n','স্থানের নাম','text',1],['br','ব্রাঞ্চ','sel',0,()=>['',...brs()]]],show:r=>r.n+(r.br?' ('+r.br+')':'')},
+ asdep:{t:'Departments — বিভাগ',h:'সম্পদ যে বিভাগের (বিক্রি, গুদাম, অফিস…)।',f:[['n','বিভাগ','text',1]],show:r=>r.n}
+});
+Object.assign(MLseed,{astype:[{n:'Furniture / আসবাব',life:10,sv:0},{n:'Equipment / যন্ত্রপাতি',life:5,sv:0},{n:'Computer / কম্পিউটার',life:4,sv:0},{n:'Vehicle / গাড়ি',life:5,sv:10},{n:'Shop Fit-out / সাজসজ্জা',life:5,sv:0},{n:'Other / অন্যান্য',life:5,sv:0}],asdep:[{n:'Sales / বিক্রি'},{n:'Warehouse / গুদাম'},{n:'Office / অফিস'}]});
+const faTypes=()=>{lstOf('astype');if(!D.ml.astype.length&&!(D.mlS&&D.mlS.astype)){D.mlS=D.mlS||{};D.mlS.astype=1;D.ml.astype=JSON.parse(JSON.stringify(MLseed.astype))}return D.ml.astype};
+const faLocked=ym=>D.faLock&&ym<=D.faLock;
+function faTypeCh(){const t=faTypes().find(x=>x.n===inpv('fa_c'));if(t){document.getElementById('fa_l').value=t.life;const v=+inpv('fa_v')||0;document.getElementById('fa_s').value=r2(v*(t.sv||0)/100)}}
+function vFAReg(){
+  hrInit();const L=lstOf('asloc').map(x=>x.n),DP=lstOf('asdep').length?lstOf('asdep').map(x=>x.n):MLseed.asdep.map(x=>x.n);
+  return hint('Asset Data — সম্পদের তথ্য','দোকানের আসবাব, মেশিন, কম্পিউটার, গাড়ি ইত্যাদি। যোগ করলে হিসাবে (জার্নালে) নিজে এন্ট্রি হয়। ধরন/স্থান/বিভাগ GM-এর মতো আলাদা মেনুতে ঠিক করা যায়।')+
+  (D.fa.map((a,i)=>`<div class="card" style="${a.status!=='active'?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${esc(a.code)} · ${esc(a.name)}</b><span class="pill">${a.status==='active'?'চালু':a.status==='sold'?'বিক্রি':'বাতিল'}</span></div>
+  <small style="color:var(--mut)">${esc(a.cat)} · ${esc(a.date)} · ${esc(a.br||'')}${a.loc?' · 📍'+esc(a.loc):''}${a.dep?' · '+esc(a.dep):''}</small>
+  <div class="tot"><span>ক্রয়মূল্য</span><span>${tk(a.cost)}</span></div><div class="tot"><span>জমা অবচয়</span><span>${tk(a.acc||0)}</span></div><div class="tot"><b>বর্তমান মূল্য</b><b>${tk(faNBV(a))}</b></div>
+  <small style="color:var(--mut)">মাসিক অবচয়: ${tk(faMon(a))} · আয়ু ${bn(a.life)} বছর · স্ক্র্যাপ ${tk(a.salvage)}</small>
+  ${a.status==='active'?`<div class="row" style="margin-top:8px"><button class="btn g sm" onclick="faDispose(${i})">💰 বিক্রি / বাতিল</button>${(a.acc||0)===(a.ob||0)&&!D.faDep.some(r=>(r.rows||[]).some(x=>x.id===a.id))?`<button class="btn g sm" style="color:var(--bad)" onclick="faDel(${i})">🗑️ মুছুন</button>`:''}</div>`:''}</div>`).join('')||'<div class="empty">কোনো সম্পদ নেই</div>')+
+  `<div class="card"><b>➕ নতুন সম্পদ</b><label>নাম</label><input class="inp" id="fa_n"><label>ধরন</label><select class="inp" id="fa_c" onchange="faTypeCh()">${faTypes().map(c=>`<option>${esc(c.n)}</option>`).join('')}</select>
+  <div class="row"><div><label>ক্রয়ের তারিখ</label><input class="inp" type="date" id="fa_d" value="${dkey(Date.now())}"></div><div><label>ক্রয়মূল্য (৳)</label><input class="inp" type="number" id="fa_v" onchange="faTypeCh()"></div></div>
+  <div class="row"><div><label>আয়ু (বছর)</label><input class="inp" type="number" id="fa_l" value="${faTypes()[0].life}"></div><div><label>স্ক্র্যাপ মূল্য (৳)</label><input class="inp" type="number" id="fa_s" value="0"></div></div>
+  <div class="row"><div><label>ব্রাঞ্চ</label><select class="inp" id="fa_b">${brs().map(b=>`<option>${esc(b)}</option>`).join('')}</select></div><div><label>স্থান</label><select class="inp" id="fa_loc"><option value=""></option>${L.map(b=>`<option>${esc(b)}</option>`).join('')}</select></div></div>
+  <label>বিভাগ</label><select class="inp" id="fa_dep"><option value=""></option>${DP.map(b=>`<option>${esc(b)}</option>`).join('')}</select>
+  <label>আগে থেকে জমা অবচয় (পুরনো সম্পদের ওপেনিং, না থাকলে 0)</label><input class="inp" type="number" id="fa_ob" value="0">
+  <label>টাকা কোথা থেকে গেল</label><select class="inp" id="fa_p"><option value="">আগে থেকেই আছে (ওপেনিং — মূলধনে ধরুন)</option>${bankOpts()}</select>
+  <button class="btn ok" style="margin-top:10px" onclick="faAdd()">✓ যোগ করুন</button></div>`;
+}
+function faAdd(){
+  hrInit();const n=inpv('fa_n').trim(),v=+inpv('fa_v'),l=+inpv('fa_l'),s=+inpv('fa_s')||0,d=inpv('fa_d'),pa=inpv('fa_p'),ob=Math.max(0,+inpv('fa_ob')||0);
+  if(!n||!(v>0)||!(l>0)||!d)return toast('নাম, মূল্য, আয়ু ও তারিখ দিন');
+  if(ob>v-s)return toast('আগের অবচয় বেশি হয়ে গেছে');
+  if(faLocked(d.slice(0,7)))return toast('🔒 এই মাসের সম্পদ হিসাব বন্ধ (Close) আছে');
+  D.faSeq++;const A=asA(),a={id:D.faSeq,code:'AS'+pad(D.faSeq,4),name:n,cat:inpv('fa_c'),date:d,cost:v,salvage:s,life:l,br:inpv('fa_b'),loc:inpv('fa_loc'),dep:inpv('fa_dep'),status:'active',acc:ob,ob,depTo:ob?ymOf(Date.now()):ymAdd(d.slice(0,7),-1)};
+  const L=[{a:A.fa,d:v},{a:pa||A.cap,c:v-ob}];if(ob)L.push({a:A.ad,c:ob});
+  const e=jPost('fa',a.code,'স্থায়ী সম্পদ: '+n,L,{t:new Date(d+'T12:00').getTime()});a.jid=e.id;
+  D.fa.push(a);sv();render();toast('✅ সম্পদ যোগ হয়েছে');
+}
+function faDel(i){const a=D.fa[i];if(!confirm(a.name+' মুছবেন?'))return;jDel(a.jid);D.fa.splice(i,1);sv();render()}
+function faDisposeDo(a,p,why){
+  const A=asA(),diff=r2(p+(a.acc||0)-a.cost),L=[{a:AC().cash,d:p},{a:A.ad,d:a.acc||0},{a:A.fa,c:a.cost}];
+  if(diff>0)L.push({a:A.gain,c:diff});else if(diff<0)L.push({a:A.loss,d:-diff});
+  const e=jPost('fa',a.code,why+': '+a.name,L,{});a.status=p>0?'sold':'scrap';a.disp={t:Date.now(),amt:p,jid:e.id};return diff;
+}
+function faDispose(i){
+  const a=D.fa[i];if(faLocked(ymOf(Date.now())))return toast('🔒 সম্পদ হিসাব বন্ধ (Close) আছে');
+  const v=prompt('বিক্রির টাকা (বাতিল/স্ক্র্যাপ হলে 0) — '+a.name,'0');if(v===null)return;const p=Math.max(0,+v||0);
+  const diff=faDisposeDo(a,p,p>0?'সম্পদ বিক্রি':'সম্পদ বাতিল');sv();render();toast('✅ হয়েছে (লাভ/ক্ষতি: '+tk(diff)+')');
+}
+function faRunRows(ym){
+  hrInit();const rows=[];
+  D.fa.filter(a=>a.status==='active').forEach(a=>{
+    const n=ymDiff(a.depTo,ym);if(n<=0)return;
+    const left=r2(a.cost-a.salvage-(a.acc||0));if(left<=0.004)return;
+    rows.push({a,n,amt:Math.min(left,r2(faMon(a)*n))});
+  });return rows;
+}
+function vFADep(){
+  hrInit();const ym=msel('fad'),R=faRunRows(ym);
+  return hint('Calculate Depreciation — মাসিক অবচয় হিসাব','মাস বেছে নিন, দেখুন কোন সম্পদের কত অবচয়, তারপর পোস্ট করুন। আগের মাসগুলো বাকি থাকলে একসাথে ধরে নেয়।')+
+  `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.fad=this.value;render()">${faLocked(ym)?'<div style="color:var(--bad)">🔒 এই মাস বন্ধ (Close)</div>':''}
+  ${R.map(r=>`<div class="tot"><span>${esc(r.a.code)} · ${esc(r.a.name)}<br><small style="color:var(--mut)">${bn(r.n)} মাস</small></span><span>${tk(r.amt)}</span></div>`).join('')||'<div class="empty">এই মাস পর্যন্ত কোনো অবচয় বাকি নেই</div>'}
+  ${R.length?`<div class="tot b"><span>মোট</span><span>${tk(sum(R,r=>r.amt))}</span></div><button class="btn ok" onclick="faRun('${ym}')">✓ অবচয় পোস্ট করুন</button>`:''}</div>`+
+  (D.faDep.length?`<div class="card"><b>আগের পোস্ট</b>${D.faDep.slice().reverse().slice(0,12).map(x=>`<div class="tot"><span>${esc(ymLab(x.ym))}</span><span>${tk(x.total)}</span></div>`).join('')}</div>`:'');
+}
+function faRun(ym){
+  ym=ym||msel('fad');if(faLocked(ym))return toast('🔒 এই মাস বন্ধ (Close)');const R=faRunRows(ym);if(!R.length)return toast('অবচয় বাকি নেই');const tot=r2(sum(R,r=>r.amt)),A=asA();
+  const e=jPost('fadep',ym,'মাসিক অবচয় — '+ymLab(ym),[{a:A.de,d:tot},{a:A.ad,c:tot}],{});
+  const rows=R.map(r=>({id:r.a.id,amt:r.amt,prev:r.a.depTo}));
+  R.forEach(r=>{r.a.acc=r2((r.a.acc||0)+r.amt);r.a.depTo=ym});D.faDep.push({ym,t:Date.now(),total:tot,jid:e.id,rows});sv();render();toast('✅ অবচয় পোস্ট হয়েছে');
+}
+function vFAUndo(){
+  hrInit();const x=D.faDep[D.faDep.length-1];
+  return hint('Cancel Depreciation — অবচয় বাতিল','সর্বশেষ পোস্ট করা অবচয় বাতিল (শুধু শেষটাই, পরপর একটা একটা করে)।')+
+  `<div class="card">${x?`<div class="tot"><span>সর্বশেষ পোস্ট</span><b>${esc(ymLab(x.ym))}</b></div><div class="tot"><span>টাকা</span><b>${tk(x.total)}</b></div>${x.rows?`<button class="btn ok" style="background:var(--bad)" onclick="faUndo()">↩️ এই অবচয় বাতিল করুন</button>`:'<small style="color:var(--bad)">এই পুরনো পোস্টে বিস্তারিত নেই, বাতিল করা যাবে না।</small>'}`:'<div class="empty">কোনো অবচয় পোস্ট নেই</div>'}</div>`;
+}
+function faUndo(){
+  const x=D.faDep[D.faDep.length-1];if(!x||!x.rows||faLocked(x.ym)||!confirm(ymLab(x.ym)+' এর অবচয় বাতিল করবেন?'))return;
+  x.rows.forEach(r=>{const a=D.fa.find(z=>z.id===r.id);if(a){a.acc=r2((a.acc||0)-r.amt);a.depTo=r.prev}});jDel(x.jid);D.faDep.pop();sv();render();toast('✅ বাতিল হয়েছে');
+}
+function vFARep(){
+  hrInit();const A=D.fa;
+  return hint('Current Asset Balances — সম্পদের বর্তমান হিসাব','ক্রয়মূল্য, জমা অবচয় ও বর্তমান মূল্য।')+
+  `<div class="card">${A.map(a=>`<div class="tot"><span>${esc(a.code)} · ${esc(a.name)}<br><small style="color:var(--mut)">${tk(a.cost)} − ${tk(a.acc||0)}</small></span><b>${tk(faNBV(a))}</b></div>`).join('')||'<div class="empty">কোনো সম্পদ নেই</div>'}
+  <div class="tot b"><span>মোট বর্তমান মূল্য</span><span>${tk(sum(A.filter(a=>a.status==='active'),faNBV))}</span></div>
+  <button class="btn g" style="margin-top:8px" onclick="faPrint()">🖨️ প্রিন্ট / PDF</button></div>`;
+}
+function faPrint(){
+  const th='style="border:1px solid #888;padding:3px 5px;text-align:left"',td='style="border:1px solid #888;padding:3px 5px"';
+  printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Fixed Assets Register</b> · ${new Date().toLocaleDateString('en-GB')}<hr>
+  <table style="width:100%;border-collapse:collapse"><tr><th ${th}>Code</th><th ${th}>Asset</th><th ${th}>Date</th><th ${th}>Cost</th><th ${th}>Acc. Dep.</th><th ${th}>NBV</th></tr>
+  ${D.fa.map(a=>`<tr><td ${td}>${esc(a.code)}</td><td ${td}>${esc(a.name)}</td><td ${td}>${esc(a.date)}</td><td ${td}>${r2(a.cost)}</td><td ${td}>${r2(a.acc||0)}</td><td ${td}>${faNBV(a)}</td></tr>`).join('')}</table>
+  <hr><b>Total NBV: ${tk(sum(D.fa.filter(a=>a.status==='active'),faNBV))}</b></div>`,'fixed-assets');
+}
+/* posting accounts */
+function vFAAcc(){
+  const A=asA(),R=[['fa','সম্পদ (Fixed Assets)'],['ad','জমা অবচয় (Accum. Dep.)'],['de','অবচয় খরচ (Dep. Expense)'],['gain','বিক্রিতে লাভ'],['loss','বিক্রি/বাতিলে ক্ষতি'],['cap','ওপেনিং মূলধন']];
+  return hint('Posting Accounts Table — হিসাবে পোস্টের অ্যাকাউন্ট','সম্পদের এন্ট্রি কোন কোন অ্যাকাউন্টে যাবে। সাধারণত বদলানোর দরকার নেই।')+
+  `<div class="card">${R.map(r=>`<label>${r[1]}</label><select class="inp" id="aa_${r[0]}">${accOpts(A[r[0]])}</select>`).join('')}<button class="btn ok" style="margin-top:10px" onclick="faAccSave()">✓ সেভ</button></div>`;
+}
+function faAccSave(){D.set.asAcc={};['fa','ad','de','gain','loss','cap'].forEach(k=>D.set.asAcc[k]=inpv('aa_'+k));sv();toast('✅ সেভ হয়েছে')}
+/* close / open */
+function vFALock(){
+  return hint('Close / Open Assets Movement — সম্পদ হিসাব বন্ধ / খোলা','মাস বন্ধ করলে ওই মাস পর্যন্ত নতুন সম্পদ, বিক্রি বা অবচয় যোগ/বাতিল করা যাবে না।')+
+  `<div class="card"><div class="tot"><span>বর্তমান অবস্থা</span><b>${D.faLock?'🔒 '+esc(ymLab(D.faLock))+' পর্যন্ত বন্ধ':'🔓 সব খোলা'}</b></div><label>এই মাস পর্যন্ত বন্ধ করুন</label><input class="inp" type="month" id="fl_m" value="${D.faLock||ymAdd(ymOf(Date.now()),-1)}"><div class="row" style="margin-top:8px"><button class="btn ok" onclick="D.faLock=inpv('fl_m')||'';sv();render();toast('🔒 বন্ধ হয়েছে')">🔒 বন্ধ করুন</button><button class="btn g" onclick="D.faLock='';sv();render();toast('🔓 খোলা হয়েছে')">🔓 খুলে দিন</button></div></div>`;
+}
+/* year-end */
+function faYE(){const m=((+D.cfg.fyStart||1)+10)%12+1;let ym=ymOf(Date.now());for(let i=0;i<13;i++){if(+ym.slice(5)===m)return ym;ym=ymAdd(ym,1)}return ymOf(Date.now())}
+function vFAYE(){
+  hrInit();const ye=faYE(),R=faRunRows(ye);
+  return hint('Year-End Task — বছর শেষের কাজ','অর্থ বছরের শেষ মাস পর্যন্ত সব বাকি অবচয় একবারে পোস্ট। তারপর Close Assets Movement দিয়ে বছর বন্ধ করুন।')+
+  `<div class="card"><div class="tot"><span>বছর শেষ</span><b>${esc(ymLab(ye))}</b></div>${R.map(r=>`<div class="tot"><span>${esc(r.a.name)} <small style="color:var(--mut)">${bn(r.n)} মাস</small></span><span>${tk(r.amt)}</span></div>`).join('')||'<div class="empty">বাকি অবচয় নেই</div>'}
+  ${R.length?`<div class="tot b"><span>মোট</span><span>${tk(sum(R,r=>r.amt))}</span></div><button class="btn ok" onclick="faRun('${ye}')">✓ বছর শেষ পর্যন্ত অবচয় পোস্ট</button>`:''}</div>`;
+}
+/* asset count (جرد الأصول) */
+const cntOf=id=>((D.asCnt||{}).r||{})[id]||{};
+function vFACL(){
+  const A=D.fa.filter(a=>a.status==='active');
+  return hint('Print Asset Count List — গণনার তালিকা প্রিন্ট','প্রিন্ট করে হাতে মিলিয়ে দেখুন (✔ বা ✘ দিন), তারপর "Actual Count Entry" এ লিখুন।')+`<div class="card">${A.map(a=>`<div class="tot"><span>${esc(a.code)} · ${esc(a.name)}<br><small style="color:var(--mut)">${esc(a.loc||'')} ${esc(a.dep||'')}</small></span><span>☐</span></div>`).join('')||'<div class="empty">কোনো সম্পদ নেই</div>'}${A.length?`<button class="btn g" style="margin-top:8px" onclick="faCntPrint()">🖨️ প্রিন্ট</button>`:''}</div>`;
+}
+function faCntPrint(){const td='style="border:1px solid #888;padding:4px"';printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Asset Count Sheet</b> · ${new Date().toLocaleDateString('en-GB')}<hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Code</th><th ${td}>Asset</th><th ${td}>Location</th><th ${td}>Found</th><th ${td}>Missing</th><th ${td}>Damaged</th></tr>${D.fa.filter(a=>a.status==='active').map(a=>`<tr><td ${td}>${esc(a.code)}</td><td ${td}>${esc(a.name)}</td><td ${td}>${esc(a.loc||'')}</td><td ${td}>☐</td><td ${td}>☐</td><td ${td}>☐</td></tr>`).join('')}</table></div>`,'asset-count-sheet')}
+function vFACI(){
+  const A=D.fa.filter(a=>a.status==='active');D.asCnt=D.asCnt||{d:dkey(Date.now()),r:{}};
+  return hint('Actual Count Entry — বাস্তব গণনা এন্ট্রি','প্রতিটা সম্পদ: পাওয়া গেছে / নেই / নষ্ট। পরে Count Differences এ মিলিয়ে দেখুন।')+
+  `<div class="card"><label style="margin-top:0">গণনার তারিখ</label><input class="inp" type="date" value="${D.asCnt.d}" onchange="D.asCnt.d=this.value;sv()"></div>`+
+  (A.map(a=>{const c=cntOf(a.id);return `<div class="card"><b>${esc(a.code)} · ${esc(a.name)}</b> <small style="color:var(--mut)">${esc(a.loc||'')}</small><select class="inp" style="margin-top:6px" onchange="faCnt(${a.id},this.value)"><option value="">— বাছুন —</option><option value="ok" ${c.s==='ok'?'selected':''}>✅ পাওয়া গেছে</option><option value="miss" ${c.s==='miss'?'selected':''}>❌ নেই (হারানো)</option><option value="dmg" ${c.s==='dmg'?'selected':''}>⚠️ নষ্ট</option></select></div>`}).join('')||'<div class="empty">কোনো সম্পদ নেই</div>');
+}
+function faCnt(id,s){D.asCnt=D.asCnt||{d:dkey(Date.now()),r:{}};if(s)D.asCnt.r[id]={s};else delete D.asCnt.r[id];sv()}
+function vFACD(){
+  const A=D.fa.filter(a=>a.status==='active'),C=(D.asCnt||{}).r||{},bad=A.filter(a=>C[a.id]&&C[a.id].s!=='ok'),un=A.filter(a=>!C[a.id]);
+  return hint('Count Differences — গণনার গরমিল','নেই/নষ্ট সম্পদ ও যেগুলো এখনো গণনা হয়নি।')+
+  `<div class="card"><b>❌ নেই / নষ্ট</b>${bad.map(a=>`<div class="tot"><span>${esc(a.code)} · ${esc(a.name)} <small style="color:var(--mut)">${C[a.id].s==='miss'?'নেই':'নষ্ট'}</small></span><b>${tk(faNBV(a))}</b></div>`).join('')||'<div class="empty">কোনো গরমিল নেই</div>'}${bad.length?`<div class="tot b"><span>মোট বর্তমান মূল্য</span><span>${tk(sum(bad,faNBV))}</span></div>`:''}</div>
+  <div class="card"><b>⏳ এখনো গণনা হয়নি (${bn(un.length)}টি)</b>${un.map(a=>`<div class="tot"><span>${esc(a.code)} · ${esc(a.name)}</span></div>`).join('')}</div>${bad.length?`<button class="btn g" onclick="faDiffPrint()">🖨️ প্রিন্ট</button>`:''}`;
+}
+function faDiffPrint(){const A=D.fa.filter(a=>a.status==='active'),C=(D.asCnt||{}).r||{},td='style="border:1px solid #888;padding:4px"';printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Asset Count Differences</b> · ${(D.asCnt||{}).d||''}<hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Code</th><th ${td}>Asset</th><th ${td}>Status</th><th ${td}>NBV</th></tr>${A.filter(a=>C[a.id]&&C[a.id].s!=='ok').map(a=>`<tr><td ${td}>${esc(a.code)}</td><td ${td}>${esc(a.name)}</td><td ${td}>${C[a.id].s==='miss'?'Missing':'Damaged'}</td><td ${td}>${faNBV(a)}</td></tr>`).join('')}</table></div>`,'asset-count-diff')}
+function vFACP(){
+  const A=D.fa.filter(a=>a.status==='active'),C=(D.asCnt||{}).r||{},bad=A.filter(a=>C[a.id]&&C[a.id].s!=='ok');
+  return hint('Post Actual Count — গণনার ফল হিসাবে তোলা','নেই/নষ্ট সম্পদ বাতিল (write-off) হবে: বাকি মূল্য ক্ষতি হিসাবে যাবে।')+
+  `<div class="card">${bad.map(a=>`<div class="tot"><span>${esc(a.name)}</span><b>${tk(faNBV(a))}</b></div>`).join('')||'<div class="empty">বাতিল করার কিছু নেই</div>'}${bad.length?`<div class="tot b"><span>মোট ক্ষতি</span><span>${tk(sum(bad,faNBV))}</span></div><button class="btn ok" style="background:var(--bad)" onclick="faCntPost()">✓ বাতিল করে হিসাবে পোস্ট করুন</button>`:''}</div>`;
+}
+function faCntPost(){
+  if(faLocked(ymOf(Date.now())))return toast('🔒 সম্পদ হিসাব বন্ধ');const C=(D.asCnt||{}).r||{},bad=D.fa.filter(a=>a.status==='active'&&C[a.id]&&C[a.id].s!=='ok');
+  if(!bad.length||!confirm(bad.length+'টি সম্পদ write-off করবেন?'))return;bad.forEach(a=>faDisposeDo(a,0,'গণনায় নেই/নষ্ট'));D.asCnt={d:dkey(Date.now()),r:{}};sv();render();toast('✅ পোস্ট হয়েছে');
+}
+/* AS reports on BREP engine */
+const faRunsIn=(f,t)=>{const a=ymOf(f),b=ymOf(t-1);return D.faDep.filter(x=>x.ym>=a&&x.ym<=b)};
+const faDepIn=(f,t)=>{const m={};faRunsIn(f,t).forEach(r=>(r.rows||[]).forEach(x=>m[x.id]=(m[x.id]||0)+x.amt));return m};
+const faRow=a=>({c:a.code,n:a.name,ty:a.cat,br:a.br||'',lc:a.loc||'',dp:a.dep||'',d:a.date,co:a.cost,ac:a.acc||0,nb:faNBV(a)});
+const faCols=[['c','কোড','s'],['n','সম্পদ','s'],['ty','ধরন','s'],['br','ব্রাঞ্চ','s'],['lc','স্থান','s'],['dp','বিভাগ','s'],['co','ক্রয়মূল্য','m',1],['ac','জমা অবচয়','m',1],['nb','বর্তমান মূল্য','m',1]];
+const faSort=(...ks)=>(a,b)=>{for(const k of ks){const c=String(a[k]).localeCompare(String(b[k]));if(c)return c}return 0};
+Object.assign(BREP,{
+ as_dr:{g:'F',t:'Depreciation During Period',a:'সময়ে অবচয় — সম্পদ ধরে',cols:[['c','কোড','s'],['n','সম্পদ','s'],['ty','ধরন','s'],['dp','অবচয়','m',1],['nb','বর্তমান মূল্য','m',1]],rows:(S,d,f,t)=>{const m=faDepIn(f,t);return D.fa.filter(a=>m[a.id]).map(a=>({c:a.code,n:a.name,ty:a.cat,dp:r2(m[a.id]),nb:faNBV(a)}))}},
+ as_ds:{g:'F',t:'Depreciation Summary',a:'সময়ে অবচয়ের সারাংশ — ধরন ধরে',cols:[['ty','ধরন','s'],['k','সংখ্যা','n',1],['co','ক্রয়মূল্য','m',1],['dp','অবচয়','m',1],['nb','বর্তমান মূল্য','m',1]],rows:(S,d,f,t)=>{const m=faDepIn(f,t),g={};D.fa.filter(a=>a.status==='active').forEach(a=>{const o=g[a.cat]=g[a.cat]||{ty:a.cat,k:0,co:0,dp:0,nb:0};o.k++;o.co+=a.cost;o.dp+=m[a.id]||0;o.nb+=faNBV(a)});return Object.values(g)}},
+ as_dm:{g:'F',t:'Depreciation by Month',a:'মাস ধরে অবচয়',cols:[['ym','মাস','s'],['tt','অবচয়','m',1]],rows:(S,d,f,t)=>faRunsIn(f,t).map(x=>({ym:x.ym,tt:x.total}))},
+ as_g1:{g:'F',t:'Asset Guide — Branch / Location / Department',a:'ব্রাঞ্চ › স্থান › বিভাগ ধরে',nop:1,cols:faCols,rows:()=>D.fa.filter(a=>a.status==='active').map(faRow).sort(faSort('br','lc','dp'))},
+ as_g2:{g:'F',t:'Asset Guide — Type / Branch / Location',a:'ধরন › ব্রাঞ্চ › স্থান ধরে',nop:1,cols:faCols,rows:()=>D.fa.filter(a=>a.status==='active').map(faRow).sort(faSort('ty','br','lc'))},
+ as_g3:{g:'F',t:'Asset Guide — By Name',a:'নাম অনুযায়ী',nop:1,cols:faCols,rows:()=>D.fa.filter(a=>a.status==='active').map(faRow).sort(faSort('n'))},
+ as_jr:{g:'F',t:'Fixed Assets Daily Journal',a:'সম্পদের দৈনিক জার্নাল',cols:[['no','এন্ট্রি','s'],['d','তারিখ','s'],['ds','বিবরণ','s'],['t','টাকা','m',1]],rows:(S,d,f,t)=>D.journal.filter(e=>(e.src==='fa'||e.src==='fadep')&&e.t>=f&&e.t<t).map(e=>({no:e.no,d:dl(e.t),ds:e.desc,t:r2(sum(e.lines,l=>l.d))}))}
+});
+
+/* ---------- BL : Property Management (full) ---------- */
+Object.assign(ML,{
+ prtype:{t:'Property Types — সম্পত্তির ধরন',h:'দোকান, গুদাম, ফ্ল্যাট, অফিস ইত্যাদি।',f:[['n','ধরন','text',1],['ar','আরবি','text']],show:r=>r.n+(r.ar?' · '+r.ar:'')},
+ prop:{t:'Properties — সম্পত্তির তালিকা',h:'আপনার (বা ভাড়া নেওয়া) প্রতিটা দোকান/ইউনিট। চুক্তির সম্পত্তির নাম এখানকার নামের সাথে মিললে "ভাড়া আছে" ধরা হয়, না মিললে খালি।',f:[['n','সম্পত্তির নাম','text',1],['ty','ধরন','sel',0,()=>['',...lstOf('prtype').map(x=>x.n)]],['addr','ঠিকানা','text'],['area','আয়তন (বর্গমিটার)','number'],['br','ব্রাঞ্চ','sel',0,()=>['',...brs()]]],show:r=>r.n+(r.ty?' · '+r.ty:'')+(r.area?' · '+r.area+' m²':'')+(r.addr?' · '+r.addr:'')}
+});
+Object.assign(MLseed,{prtype:[{n:'Shop',ar:'محل'},{n:'Warehouse',ar:'مستودع'},{n:'Flat',ar:'شقة'},{n:'Office',ar:'مكتب'}]});
+const blOn=n=>D.pc.some(c=>c.active!==false&&c.name===n);
+const blNames=()=>[...new Set([...D.pc.map(c=>c.name),...lstOf('prop').map(p=>p.n)])];
+/* maintenance */
+function vBLMt(){
+  hrInit();D.pm=D.pm||[];
+  return hint('Property Maintenance — মেরামত / রক্ষণাবেক্ষণ খরচ','কোনো সম্পত্তির মেরামত, বিদ্যুৎ, পানি ইত্যাদি খরচ। হিসাবে "প্রপার্টি মেইনটেন্যান্স" খরচ হিসেবে যায়।')+
+  (D.pm.slice().reverse().slice(0,25).map(x=>`<div class="tot"><span>${esc(x.prop)} · ${esc(x.desc)}<br><small style="color:var(--mut)">${new Date(x.t).toLocaleDateString('en-GB')}</small></span><b>${mAmt(x.amt,x.cur)}</b></div>`).join('')||'<div class="empty">কোনো খরচ নেই</div>').replace(/^/,'<div class="card">')+'</div>'+
+  `<div class="card"><b>➕ নতুন খরচ</b><label>সম্পত্তি</label><select class="inp" id="pm_p">${blNames().map(n=>`<option>${esc(n)}</option>`).join('')}</select><label>বিবরণ</label><input class="inp" id="pm_d">
+  <div class="row"><div><label>টাকা</label><input class="inp" type="number" id="pm_a"></div><div><label>মুদ্রা</label><select class="inp" id="pm_c"><option value="BDT">৳ BDT</option><option value="SAR">SAR</option></select></div></div>
+  <label>টাকা কোথা থেকে</label><select class="inp" id="pm_k">${bankOpts()}</select><button class="btn ok" style="margin-top:8px" onclick="blMtAdd()">✓ যোগ করুন</button></div>`;
+}
+function blMtAdd(){
+  D.pm=D.pm||[];const a=+inpv('pm_a'),p=inpv('pm_p');if(!(a>0)||!p)return toast('সম্পত্তি ও টাকা দিন');const cur=inpv('pm_c'),b=toBase(a,cur);
+  const e=jPost('pmaint',p,'প্রপার্টি খরচ: '+p+' — '+inpv('pm_d'),[{a:'5170',d:b},{a:inpv('pm_k')||AC().cash,c:b}],{});
+  D.pm.push({id:Date.now(),t:Date.now(),prop:p,desc:inpv('pm_d'),amt:a,cur,jid:e.id});sv();render();toast('✅ খরচ যোগ হয়েছে');
+}
+/* deposits */
+function vBLDp(){
+  hrInit();const C=D.pc.filter(c=>c.deposit>0);
+  return hint('Security Deposits — জামানত','ভাড়া নেওয়ার জামানত (আপনি দিয়েছেন — ফেরত পাবেন) ও ভাড়া দেওয়ার জামানত (আপনি নিয়েছেন — ফেরত দেবেন)।')+
+  `<div class="card"><label style="margin-top:0">টাকা কোন অ্যাকাউন্টে / থেকে</label><select class="inp" id="bl_dacc">${bankOpts()}</select></div>`+
+  (C.map(c=>{const i=D.pc.indexOf(c),st=c.depSt||0;return `<div class="card"><b>${c.kind==='in'?'🏠':'🏢'} ${esc(c.name)}</b> <small style="color:var(--mut)">${esc(c.party)}</small><div class="tot"><span>জামানত</span><b>${mAmt(c.deposit,c.cur)}</b></div><div class="tot"><span>অবস্থা</span><span>${st===0?'⏳ লেনদেন হয়নি':st===1?(c.kind==='in'?'✅ দেওয়া হয়েছে':'✅ নেওয়া হয়েছে'):'↩️ ফেরত হয়েছে'}</span></div>
+  ${st===0?`<button class="btn ok sm" onclick="blDep(${i},1)">${c.kind==='in'?'💸 জামানত দিলাম':'💰 জামানত পেলাম'}</button>`:''}${st===1?`<button class="btn g sm" onclick="blDep(${i},2)">${c.kind==='in'?'💰 ফেরত পেলাম':'💸 ফেরত দিলাম'}</button>`:''}</div>`}).join('')||'<div class="empty">জামানতসহ কোনো চুক্তি নেই</div>');
+}
+function blDep(i,st){
+  const c=D.pc[i],b=toBase(c.deposit,c.cur),acc=inpv('bl_dacc')||AC().cash;let L;
+  if(c.kind==='in')L=st===1?[{a:'1700',d:b},{a:acc,c:b}]:[{a:acc,d:b},{a:'1700',c:b}];else L=st===1?[{a:acc,d:b},{a:'2400',c:b}]:[{a:'2400',d:b},{a:acc,c:b}];
+  jPost('rentdep',c.id,(st===1?'জামানত: ':'জামানত ফেরত: ')+c.name,L,{});c.depSt=st;sv();render();toast('✅ হয়েছে');
+}
+/* renewal */
+function vBLRn(){
+  hrInit();const now=Date.now();
+  return hint('Contract Renewal — চুক্তি নবায়ন / ভাড়া বাড়ানো','নতুন শেষ তারিখ ও (দরকার হলে) নতুন ভাড়া দিন। আগের ভাড়ার ইতিহাস থাকে।')+
+  (D.pc.filter(c=>c.active!==false).map(c=>{const i=D.pc.indexOf(c),dl2=c.end?Math.floor((new Date(c.end).getTime()-now)/864e5):null;return `<div class="card"><b>${c.kind==='in'?'🏠':'🏢'} ${esc(c.name)}</b><div class="tot"><span>ভাড়া</span><b>${mAmt(c.rent,c.cur)}</b></div><div class="tot"><span>শেষ</span><span>${esc(c.end||'—')}${dl2!==null?(dl2<0?' ⛔ মেয়াদ শেষ':dl2<=60?' ⚠️ '+bn(dl2)+' দিন':''):''}</span></div>
+  ${(c.hist||[]).map(h=>`<small style="color:var(--mut)">${new Date(h.t).toLocaleDateString('en-GB')}: ভাড়া ${h.rent} · শেষ ${esc(h.end||'')}</small><br>`).join('')}<button class="btn g sm" style="margin-top:6px" onclick="blRenew(${i})">🔄 নবায়ন</button></div>`}).join('')||'<div class="empty">কোনো চুক্তি নেই</div>');
+}
+function blRenew(i){
+  const c=D.pc[i],e=prompt('নতুন শেষ তারিখ (YYYY-MM-DD)',c.end||'');if(e===null)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(e))return toast('তারিখ YYYY-MM-DD এভাবে দিন');
+  const r=prompt('নতুন মাসিক ভাড়া',c.rent);if(r===null)return;const nr=+r;if(!(nr>0))return toast('ভাড়া ঠিক দিন');
+  c.hist=c.hist||[];c.hist.push({t:Date.now(),rent:c.rent,end:c.end});c.rent=nr;c.end=e;sv();render();toast('✅ নবায়ন হয়েছে (নতুন ভাড়া আগামী মাস থেকে তৈরি হবে)');
+}
+/* statement + receipts */
+function vBLSt(){
+  hrInit();const cid=+(MSEL.bst||(D.pc[0]||{}).id),c=D.pc.find(z=>z.id===cid)||{},R=D.pr.filter(x=>x.cid===cid).sort((a,b)=>a.ym<b.ym?-1:1);let bal=0;
+  return hint('Rent Statement — ভাড়ার হিসাব বিবরণী','একটা চুক্তির সব মাসের ভাড়া, পরিশোধ ও বাকি। রিসিপ্ট প্রিন্টও এখান থেকে।')+
+  `<div class="card"><select class="inp" onchange="MSEL.bst=this.value;render()">${D.pc.map(z=>`<option value="${z.id}" ${z.id===cid?'selected':''}>${esc(z.name)} (${esc(z.party)})</option>`).join('')}</select>
+  ${R.map(x=>{bal=r2(bal+x.amt-x.paid);return `<div class="tot"><span>${esc(ymLab(x.ym))}<br><small style="color:var(--mut)">ভাড়া ${mAmt(x.amt,x.cur)} · দেওয়া/আদায় ${mAmt(x.paid,x.cur)}</small></span><span><b>${mAmt(bal,x.cur)}</b>${(x.pays||[]).map((p,k)=>` <button class="btn g sm" onclick="blReceipt(${x.id},${k})">🧾</button>`).join('')}</span></div>`}).join('')||'<div class="empty">ভাড়া তৈরি হয়নি</div>'}
+  ${R.length?`<div class="tot b"><span>মোট বাকি</span><span>${mAmt(bal,c.cur)}</span></div><button class="btn g" style="margin-top:8px" onclick="blStPrint(${cid})">🖨️ প্রিন্ট / PDF</button>`:''}</div>`;
+}
+function blStPrint(cid){
+  const c=D.pc.find(z=>z.id===cid)||{},R=D.pr.filter(x=>x.cid===cid).sort((a,b)=>a.ym<b.ym?-1:1),td='style="border:1px solid #888;padding:4px"';let bal=0;
+  printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Rent Statement — ${esc(c.name)}</b><br>${c.kind==='in'?'Landlord':'Tenant'}: ${esc(c.party)} · ${c.cur}<hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Month</th><th ${td}>Rent</th><th ${td}>Paid</th><th ${td}>Balance</th></tr>${R.map(x=>{bal=r2(bal+x.amt-x.paid);return `<tr><td ${td}>${esc(x.ym)}</td><td ${td}>${x.amt}</td><td ${td}>${x.paid}</td><td ${td}>${bal}</td></tr>`}).join('')}</table></div>`,'rent-statement');
+}
+function blReceipt(rid,k){
+  const x=D.pr.find(z=>z.id===rid),p=(x.pays||[])[k],c=D.pc.find(z=>z.id===x.cid)||{};if(!p)return;
+  printArea(`<div style="padding:16px;font-family:system-ui,sans-serif;font-size:14px"><div style="border:2px solid #333;border-radius:6px;padding:14px"><h3 style="margin:0">${shopH()}</h3><b>${c.kind==='in'?'Rent Payment Voucher / سند صرف إيجار':'Rent Receipt / سند قبض إيجار'}</b><hr>
+  <div>Date: ${new Date(p.t).toLocaleDateString('en-GB')}</div><div>${c.kind==='in'?'Paid to (Landlord)':'Received from (Tenant)'}: <b>${esc(c.party||'')}</b></div><div>Property: ${esc(c.name||'')}</div><div>Month: ${esc(ymLab(x.ym))}</div>
+  <div style="margin-top:10px;font-size:18px"><b>${x.cur} ${r2(p.amt).toFixed(2)}</b></div><div>${esc(numWords(p.amt))} Only</div><div style="display:flex;justify-content:space-between;margin-top:40px"><span>Receiver</span><span>Payer</span></div>${qrBlock(['Rent '+(c.kind==='in'?'Payment':'Receipt'),D.set.shop,'Property: '+(c.name||''),'Party: '+(c.party||''),'Month: '+x.ym,'Amount: '+x.cur+' '+r2(p.amt)].join('\n'))}</div></div>`,'rent-receipt');
+}
+/* reports (BREP engine) */
+Object.assign(BREP,{
+ bl_ar:{g:'B',t:'Rent Arrears Aging',a:'বাকি ভাড়া — কত মাস পুরনো',nop:1,cols:[['p','সম্পত্তি','s'],['k','ধরন','s'],['pt','পক্ষ','s'],['m','মাস','s'],['dm','কত মাস পুরনো','n'],['du','বাকি','m',1]],rows:()=>{const cur=ymOf(Date.now());return D.pr.filter(x=>x.amt-x.paid>0.004).map(x=>{const c=D.pc.find(z=>z.id===x.cid)||{};return{p:c.name||'',k:c.kind==='in'?'দেনা':'পাওনা',pt:c.party||'',m:x.ym,dm:Math.max(0,ymDiff(x.ym,cur)),du:toBase(x.amt-x.paid,x.cur)}}).sort((a,b)=>b.dm-a.dm)}},
+ bl_vc:{g:'B',t:'Vacant Properties',a:'খালি সম্পত্তি (চালু চুক্তি নেই)',nop:1,cols:[['n','সম্পত্তি','s'],['ty','ধরন','s'],['addr','ঠিকানা','s'],['ar','আয়তন','n']],rows:()=>lstOf('prop').filter(p=>!blOn(p.n)).map(p=>({n:p.n,ty:p.ty||'',addr:p.addr||'',ar:p.area||0}))},
+ bl_pl:{g:'B',t:'Income and Expense by Property',a:'সম্পত্তি ধরে ভাড়া আয়, ভাড়া খরচ ও মেরামত',nop:1,cols:[['n','সম্পত্তি','s'],['inc','ভাড়া আয় (আদায়)','m',1],['rx','ভাড়া খরচ (দিয়েছি)','m',1],['mt','মেরামত খরচ','m',1],['net','নিট','m',1]],rows:()=>blNames().map(n=>{const P=D.pc.filter(c=>c.name===n),ids=new Set(P.map(c=>c.id));let inc=0,rx=0;D.pr.filter(x=>ids.has(x.cid)).forEach(x=>{const c=P.find(z=>z.id===x.cid);if(c.kind==='out')inc+=toBase(x.paid,x.cur);else rx+=toBase(x.paid,x.cur)});const mt=sum((D.pm||[]).filter(x=>x.prop===n),x=>toBase(x.amt,x.cur));return{n,inc:r2(inc),rx:r2(rx),mt:r2(mt),net:r2(inc-rx-mt)}})}
+});
+
+/* ---------- TA : Time Attendance (full) ---------- */
+Object.assign(ML,{
+ shift:{t:'Shifts — শিফট',h:'একাধিক শিফট (সকাল, রাত…)। কর্মচারীর ফর্মে শিফট বেছে দিন; না দিলে Shift and Rules এর ডিফল্ট চলবে।',f:[['n','শিফটের নাম','text',1],['in','শুরু','time',1],['out','শেষ','time',1],['grace','দেরির ছাড় (মিনিট)','number']],show:r=>r.n+' · '+r.in+' → '+r.out+' (ছাড় '+(r.grace||0)+')'},
+ ltype:{t:'Leave Types — ছুটির ধরন',h:'বার্ষিক, অসুস্থতা, বিনা বেতন ইত্যাদি। "বেতন" = Paid হলে বেতন কাটে না।',f:[['n','ছুটির নাম','text',1],['paid','বেতন','sel',1,()=>['Paid','Unpaid']],['q','বছরে কত দিন (0 = সীমা নেই)','number']],show:r=>r.n+' · '+r.paid+(r.q?' · '+r.q+' দিন/বছর':'')}
+});
+Object.assign(MLseed,{ltype:[{n:'Annual / বার্ষিক',paid:'Paid',q:30},{n:'Sick / অসুস্থতা',paid:'Paid',q:15},{n:'Unpaid / বিনা বেতন',paid:'Unpaid',q:0}]});
+const ltypes=()=>{lstOf('ltype');if(!D.ml.ltype.length&&!(D.mlS&&D.mlS.ltype)){D.mlS=D.mlS||{};D.mlS.ltype=1;D.ml.ltype=JSON.parse(JSON.stringify(MLseed.ltype))}return D.ml.ltype};
+const shiftOf=eid=>{const e=D.emp.find(x=>x.id===eid)||{},s=lstOf('shift').find(x=>x.n===e.sh);return s?{in:s.in,out:s.out,grace:+s.grace||0}:{in:D.hr.in,out:D.hr.out,grace:D.hr.grace}};
+const otH=(out,sh)=>{let x=(tmin(out)-tmin(sh.out))/60;if(x<-12)x+=24;if(x>12)x-=24;return x};
+const lateMin=(t,sh)=>{sh=sh||D.hr;return t?Math.max(0,tmin(t)-tmin(sh.in)-(+sh.grace||0)):0};
+const isHol=(d,e)=>lstOf('hol').some(h=>h.d===d&&(!h.br||!e||h.br===e.br));
+const isOff=d=>new Date(d+'T12:00').getDay()===+D.hr.off;
+function attOf(ym,eid){
+  const o={P:0,A:0,L:0,V:0,O:0,late:0,hrs:0,ot:0,UV:0},sh=shiftOf(eid);
+  Object.keys(D.att).filter(k=>k.startsWith(ym)).forEach(k=>{const r=(D.att[k]||{})[eid];if(!r)return;o[r.s]=(o[r.s]||0)+1;if(r.s==='V'&&r.up)o.UV++;if(r.s==='L')o.late+=lateMin(r.in,sh);
+   if(r.in&&r.out){let h=(tmin(r.out)-tmin(r.in))/60;if(h<0)h+=24;o.hrs+=h;const x=otH(r.out,sh);if(x>=0.25)o.ot+=x}});
+  o.ot=r2(o.ot);return o;
+}
+function taPunch(d,eid,k){const n=new Date(),t=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');attSet(d,eid,k,t)}
+/* leaves */
+const lvDays=(f,t,e)=>{let n=0;for(let d=new Date(f+'T12:00');d<=new Date(t+'T12:00');d.setDate(d.getDate()+1)){const k=dkey(d.getTime());if(!isOff(k)&&!isHol(k,e))n++}return n};
+const lvUsed=(eid,tn,yr)=>sum((D.lv||[]).filter(l=>l.eid===eid&&l.st==='approved'&&l.type===tn&&l.from.slice(0,4)===yr),l=>l.days);
+function vTALv(){
+  hrInit();D.lv=D.lv||[];const E=D.emp.filter(e=>e.active!==false);
+  return hint('Leave Requests — ছুটির আবেদন','আবেদন → Approve করলে ওই দিনগুলো হাজিরায় "ছুটি" বসে যায়। Unpaid হলে বেতন থেকে কাটা যায়। সাপ্তাহিক ছুটি/সরকারি ছুটি গোনা হয় না।')+
+  `<div class="card"><b>➕ নতুন আবেদন</b><label>কর্মচারী</label><select class="inp" id="lv_e">${E.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select><label>ধরন</label><select class="inp" id="lv_t">${ltypes().map(t=>`<option>${esc(t.n)}</option>`).join('')}</select>
+  <div class="row"><div><label>থেকে</label><input class="inp" type="date" id="lv_f" value="${dkey(Date.now())}"></div><div><label>পর্যন্ত</label><input class="inp" type="date" id="lv_to" value="${dkey(Date.now())}"></div></div><label>কারণ</label><input class="inp" id="lv_n"><button class="btn ok" style="margin-top:8px" onclick="lvAdd()">✓ আবেদন জমা</button></div>`+
+  (D.lv.slice().reverse().map(l=>{const e=D.emp.find(x=>x.id===l.eid)||{};return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(e.name||'')}</b><span class="pill">${l.st==='approved'?'✅ মঞ্জুর':l.st==='rejected'?'❌ বাতিল':'⏳ অপেক্ষায়'}</span></div><small style="color:var(--mut)">${esc(l.type)} · ${esc(l.from)} → ${esc(l.to)} · ${bn(l.days)} দিন ${l.note?'· '+esc(l.note):''}</small>
+  <div class="row" style="margin-top:6px">${l.st==='pending'?`<button class="btn ok sm" onclick="lvSet(${l.id},'approved')">✓ মঞ্জুর</button><button class="btn g sm" onclick="lvSet(${l.id},'rejected')">✗ বাতিল</button>`:''}${l.st==='approved'?`<button class="btn g sm" onclick="lvSet(${l.id},'rejected')">↩️ মঞ্জুর ফেরত</button>`:''}</div></div>`}).join('')||'<div class="empty">কোনো আবেদন নেই</div>');
+}
+function lvAdd(){
+  D.lv=D.lv||[];const eid=+inpv('lv_e'),f=inpv('lv_f'),t=inpv('lv_to'),e=D.emp.find(x=>x.id===eid);if(!e||!f||!t||t<f)return toast('কর্মচারী ও সঠিক তারিখ দিন');
+  const days=lvDays(f,t,e);if(!days)return toast('এই সময়ে কোনো কর্মদিবস নেই');D.lv.push({id:Date.now(),eid,type:inpv('lv_t'),from:f,to:t,days,note:inpv('lv_n'),st:'pending'});sv();render();toast('✅ আবেদন জমা হয়েছে');
+}
+function lvSet(id,st){
+  const l=D.lv.find(x=>x.id===id),e=D.emp.find(x=>x.id===l.eid)||{},ty=ltypes().find(x=>x.n===l.type)||{};
+  if(st==='approved'){
+    const left=(ty.q||0)?ty.q-lvUsed(l.eid,l.type,l.from.slice(0,4)):1e9;if(l.days>left&&!confirm('এই ছুটির সীমা পেরিয়ে যাচ্ছে (বাকি '+left+' দিন)। তবুও মঞ্জুর?'))return;
+    for(let d=new Date(l.from+'T12:00');d<=new Date(l.to+'T12:00');d.setDate(d.getDate()+1)){const k=dkey(d.getTime());if(isOff(k)||isHol(k,e))continue;D.att[k]=D.att[k]||{};D.att[k][l.eid]={s:'V',up:ty.paid==='Unpaid'?1:0,lv:l.id}}
+  }else{Object.keys(D.att).forEach(k=>{const r=D.att[k][l.eid];if(r&&r.lv===l.id)delete D.att[k][l.eid]})}
+  l.st=st;sv();render();
+}
+/* auto-absent for unmarked */
+function taAuto(ym){
+  const t0=dkey(Date.now());let n=0;const last=new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
+  for(let i=1;i<=last;i++){const d=ym+'-'+String(i).padStart(2,'0');if(d>=t0||isOff(d))continue;
+   D.emp.filter(e=>e.active!==false&&(!e.join||e.join<=d)&&!isHol(d,e)).forEach(e=>{D.att[d]=D.att[d]||{};if(!D.att[d][e.id]){D.att[d][e.id]={s:'A',auto:1};n++}})}
+  sv();render();toast(n?'✅ '+bn(n)+'টি অনুপস্থিত বসেছে':'কিছু বাকি নেই');
+}
+function vTAMon(){
+  hrInit();const ym=msel('tam'),E=D.emp.filter(e=>e.active!==false);
+  return hint('Monthly Attendance — মাসিক হাজিরা','প্রতিজনের উপস্থিতি, অনুপস্থিতি, দেরি, ওভারটাইম ও মোট ঘণ্টা। অনুপস্থিতি/বিনা বেতন ছুটি বেতনে নিজে কাটা যায়।')+
+  `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.tam=this.value;render()"><button class="btn g" style="margin-top:8px" onclick="taAuto('${ym}')">⚙️ হাজিরা না দেওয়া দিন অনুপস্থিত ধরুন</button>
+  ${E.map(e=>{const a=attOf(ym,e.id);return `<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><b>${esc(e.name)}</b><div class="tot"><span>✅ ${bn(a.P)} · ⏰ ${bn(a.L)} · ❌ ${bn(a.A)} · 🌴 ${bn(a.V)} · 😴 ${bn(a.O)}</span></div><small style="color:var(--mut)">দেরি ${bn(Math.round(a.late))} মিনিট · ওভারটাইম ${bn(a.ot)} ঘণ্টা · কাজের ঘণ্টা ${bn(Math.round(a.hrs*10)/10)}</small></div>`}).join('')||'<div class="empty">কর্মচারী নেই</div>'}
+  ${E.length?`<button class="btn g" style="margin-top:8px" onclick="taMonPrint('${ym}')">🖨️ প্রিন্ট / PDF</button>`:''}</div>`;
+}
+function taMonPrint(ym){
+  const td='style="border:1px solid #888;padding:4px"';
+  printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Monthly Attendance — ${esc(ymLab(ym))}</b><hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Employee</th><th ${td}>Present</th><th ${td}>Late</th><th ${td}>Absent</th><th ${td}>Leave</th><th ${td}>Off</th><th ${td}>Late min</th><th ${td}>OT hrs</th><th ${td}>Hours</th></tr>${D.emp.filter(e=>e.active!==false).map(e=>{const a=attOf(ym,e.id);return `<tr><td ${td}>${esc(e.name)}</td><td ${td}>${a.P}</td><td ${td}>${a.L}</td><td ${td}>${a.A}</td><td ${td}>${a.V}</td><td ${td}>${a.O}</td><td ${td}>${Math.round(a.late)}</td><td ${td}>${a.ot}</td><td ${td}>${r2(a.hrs)}</td></tr>`}).join('')}</table></div>`,'attendance-'+ym);
+}
+function vTAEm(){
+  hrInit();const ym=msel('tam'),eid=+(MSEL.tae||(D.emp[0]||{}).id),e=D.emp.find(x=>x.id===eid)||{},last=new Date(+ym.slice(0,4),+ym.slice(5),0).getDate(),sh=shiftOf(eid),SN={P:'✅',L:'⏰',A:'❌',V:'🌴',O:'😴'};
+  const rows=[];for(let i=1;i<=last;i++){const d=ym+'-'+String(i).padStart(2,'0'),r=(D.att[d]||{})[eid]||{};rows.push({d,r,off:isOff(d),hol:isHol(d,e)})}
+  return hint('Employee Month Sheet — কর্মচারীর মাসিক শিট','একজনের পুরো মাসের দিন ধরে হাজিরা।')+
+  `<div class="card"><select class="inp" onchange="MSEL.tae=this.value;render()">${D.emp.map(x=>`<option value="${x.id}" ${x.id===eid?'selected':''}>${esc(x.name)}</option>`).join('')}</select><input class="inp" type="month" style="margin-top:6px" value="${ym}" onchange="MSEL.tam=this.value;render()">
+  ${rows.map(x=>`<div class="tot"><span>${x.d.slice(8)} ${x.off?'<small style="color:var(--mut)">(সাপ্তাহিক ছুটি)</small>':x.hol?'<small style="color:var(--warn)">(সরকারি ছুটি)</small>':''}</span><span>${SN[x.r.s]||'—'} ${x.r.in||''}${x.r.out?' → '+x.r.out:''}${x.r.s==='L'?' <small>দেরি '+lateMin(x.r.in,sh)+'m</small>':''}</span></div>`).join('')}</div>`;
+}
+/* reports on BREP engine */
+const attRows=(f,t,fn)=>{const a=dkey(f),b=dkey(t-1),o=[];Object.keys(D.att).sort().reverse().filter(k=>k>=a&&k<=b).forEach(k=>Object.keys(D.att[k]).forEach(id=>{const e=D.emp.find(x=>x.id===+id);if(e)fn(k,e,D.att[k][id],o)}));return o};
+Object.assign(BREP,{
+ ta_rl:{g:'T',t:'Late Arrivals Report',a:'দেরিতে আসার রিপোর্ট',cols:[['d','তারিখ','s'],['n','কর্মচারী','s'],['in','ঢুকেছে','s'],['m','দেরি (মিনিট)','n',1]],rows:(S,x,f,t)=>attRows(f,t,(d,e,r,o)=>{if(r.s==='L'){const m=lateMin(r.in,shiftOf(e.id));if(m>0)o.push({d,n:e.name,in:r.in||'',m})}})},
+ ta_ra:{g:'T',t:'Absence Report',a:'অনুপস্থিতির রিপোর্ট',cols:[['d','তারিখ','s'],['n','কর্মচারী','s'],['st','অবস্থা','s']],rows:(S,x,f,t)=>attRows(f,t,(d,e,r,o)=>{if(r.s==='A'||(r.s==='V'&&r.up))o.push({d,n:e.name,st:r.s==='A'?(r.auto?'অনুপস্থিত (অটো)':'অনুপস্থিত'):'বিনা বেতন ছুটি'})})},
+ ta_ro:{g:'T',t:'Overtime Report',a:'ওভারটাইমের রিপোর্ট',cols:[['d','তারিখ','s'],['n','কর্মচারী','s'],['out','বেরিয়েছে','s'],['h','ওভারটাইম (ঘণ্টা)','n',1]],rows:(S,x,f,t)=>attRows(f,t,(d,e,r,o)=>{if(r.out){const h=otH(r.out,shiftOf(e.id));if(h>=0.25)o.push({d,n:e.name,out:r.out,h:r2(h)})}})},
+ ta_rs:{g:'T',t:'Attendance Summary by Employee',a:'কর্মচারী ধরে সারাংশ',cols:[['n','কর্মচারী','s'],['p','উপস্থিত','n',1],['l','দেরি','n',1],['a','অনুপস্থিত','n',1],['v','ছুটি','n',1],['lm','দেরি (মিনিট)','n',1],['ot','OT ঘণ্টা','n',1]],rows:(S,x,f,t)=>{const m={};attRows(f,t,(d,e,r)=>{const o=m[e.id]=m[e.id]||{n:e.name,p:0,l:0,a:0,v:0,lm:0,ot:0};if(r.s==='P')o.p++;if(r.s==='L'){o.l++;o.lm+=lateMin(r.in,shiftOf(e.id))}if(r.s==='A')o.a++;if(r.s==='V')o.v++;if(r.out){const h=otH(r.out,shiftOf(e.id));if(h>=0.25)o.ot=r2(o.ot+h)}});return Object.values(m)}},
+ ta_rb:{g:'T',t:'Leave Balances',a:'ছুটির হিসাব (এই বছর)',nop:1,cols:[['n','কর্মচারী','s'],['ty','ধরন','s'],['q','সীমা','n'],['u','নিয়েছে','n',1],['b','বাকি','n']],rows:()=>{const yr=String(new Date().getFullYear()),o=[];D.emp.filter(e=>e.active!==false).forEach(e=>ltypes().forEach(t=>{const u=lvUsed(e.id,t.n,yr);o.push({n:e.name,ty:t.n,q:t.q||0,u,b:t.q?t.q-u:'∞'})}));return o}}
+});
+
+/* ---------- PYX : HR & Payroll (full) ---------- */
+Object.assign(ML,{
+ edep:{t:'Departments — বিভাগ',h:'কর্মচারীর বিভাগ (বিক্রি, গুদাম, অফিস, ক্যাশিয়ার…)।',f:[['n','বিভাগ','text',1]],show:r=>r.n},
+ job:{t:'Job Titles — পদবী',h:'কর্মচারীর পদ। কর্মচারীর ফর্মে লেখার সময় সাজেস্ট করবে।',f:[['n','পদবী','text',1],['ar','আরবি','text']],show:r=>r.n+(r.ar?' · '+r.ar:'')}
+});
+Object.assign(MLseed,{job:[{n:'Salesman',ar:'بائع'},{n:'Cashier',ar:'كاشير'},{n:'Storekeeper',ar:'أمين مستودع'},{n:'Driver',ar:'سائق'},{n:'Manager',ar:'مدير'}],edep:[{n:'Sales / বিক্রি'},{n:'Warehouse / গুদাম'},{n:'Office / অফিস'}]});
+const edeps=()=>{lstOf('edep');if(!D.ml.edep.length&&!(D.mlS&&D.mlS.edep)){D.mlS=D.mlS||{};D.mlS.edep=1;D.ml.edep=JSON.parse(JSON.stringify(MLseed.edep))}return D.ml.edep};
+const jobs=()=>{lstOf('job');if(!D.ml.job.length&&!(D.mlS&&D.mlS.job)){D.mlS=D.mlS||{};D.mlS.job=1;D.ml.job=JSON.parse(JSON.stringify(MLseed.job))}return D.ml.job};
+function empExtra(f){
+  return `<div class="row"><div><label>বিভাগ</label><select class="inp" id="em_dp"><option value=""></option>${edeps().map(x=>`<option ${x.n===f.dp?'selected':''}>${esc(x.n)}</option>`).join('')}</select></div><div><label>IBAN / ব্যাংক অ্যাকাউন্ট</label><input class="inp" id="em_ib" value="${esc(f.ib||'')}"></div></div>
+  <div class="row"><div><label>চুক্তির শেষ তারিখ</label><input class="inp" type="date" id="em_ce" value="${esc(f.ce||'')}"></div><div><label>স্বাস্থ্য বীমার মেয়াদ</label><input class="inp" type="date" id="em_me" value="${esc(f.me||'')}"></div></div>
+  <div class="row"><div><label>জরুরি যোগাযোগ</label><input class="inp" id="em_ec" value="${esc(f.ec||'')}"></div><div><label>প্রতি মাসে নির্দিষ্ট কাটা</label><input class="inp" type="number" id="em_fd" value="${f.fixDed||''}"></div></div>`;
+}
+/* payroll helpers */
+function payAll(){const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym);if(!run)return;const acc=inpv('pay_acc')||AC().cash;let n=0;run.rows.forEach((r,i)=>{if(!r.paid){const b=toBase(rowNet(r),r.cur);jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;n++}});sv();render();toast('✅ '+bn(n)+'জনের বেতন পরিশোধ হয়েছে')}
+function payRegPrint(ym){
+  const run=D.pay.find(x=>x.ym===ym);if(!run)return;const td='style="border:1px solid #888;padding:3px 5px"';
+  printArea(`<div style="padding:12px;font-size:11px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Payroll Register — ${esc(ymLab(ym))}</b><hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Employee</th><th ${td}>Cur</th><th ${td}>Gross</th><th ${td}>Bonus/OT</th><th ${td}>Absence/Late</th><th ${td}>Advance/Other</th><th ${td}>Net</th><th ${td}>Paid</th></tr>${run.rows.map(r=>`<tr><td ${td}>${esc(r.name)}</td><td ${td}>${r.cur}</td><td ${td}>${r.gross}</td><td ${td}>${r2((+r.bonus||0)+(+r.ot||0))}</td><td ${td}>${r2(r.absAmt+(+r.lateAmt||0))}</td><td ${td}>${r2((+r.adv||0)+(+r.oded||0))}</td><td ${td}><b>${rowNet(r)}</b></td><td ${td}>${r.paid?'✔':''}</td></tr>`).join('')}</table></div>`,'payroll-'+ym);
+}
+function vHXbt(){
+  hrInit();const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym);
+  return hint('Bank Transfer List — ব্যাংক ট্রান্সফার তালিকা','বেতন ব্যাংকে পাঠাতে: কর্মচারী, IBAN ও নিট টাকা। (বেতন আগে Payroll এ পোস্ট করা লাগবে)')+
+  `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.pay=this.value;PAYP=null;render()">
+  ${run?run.rows.map(r=>{const e=D.emp.find(x=>x.id===r.eid)||{};return `<div class="tot"><span>${esc(r.name)}<br><small style="color:var(--mut)">${esc(e.ib||'— IBAN নেই —')}</small></span><b>${mAmt(rowNet(r),r.cur)}</b></div>`}).join('')+`<button class="btn g" style="margin-top:8px" onclick="hxBtPrint('${ym}')">🖨️ প্রিন্ট / PDF</button>`:'<div class="empty">এই মাসের বেতন এখনো পোস্ট হয়নি</div>'}</div>`;
+}
+function hxBtPrint(ym){
+  const run=D.pay.find(x=>x.ym===ym);if(!run)return;const td='style="border:1px solid #888;padding:4px"';
+  printArea(`<div style="padding:12px;font-size:12px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Salary Transfer List — ${esc(ymLab(ym))}</b><hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>#</th><th ${td}>Employee</th><th ${td}>IBAN / Account</th><th ${td}>Cur</th><th ${td}>Net Salary</th></tr>${run.rows.map((r,i)=>{const e=D.emp.find(x=>x.id===r.eid)||{};return `<tr><td ${td}>${i+1}</td><td ${td}>${esc(r.name)}</td><td ${td}>${esc(e.ib||'')}</td><td ${td}>${r.cur}</td><td ${td}>${rowNet(r).toFixed(2)}</td></tr>`}).join('')}</table></div>`,'transfer-'+ym);
+}
+/* End of service */
+function eosCalc(e,endD,reason,ov){
+  const j=new Date((e.join||endD)+'T12:00'),en=new Date(endD+'T12:00'),y=Math.max(0,(en-j)/(365.25*864e5)),w=empGross(e);
+  const base=Math.min(y,5)*0.5*w+Math.max(y-5,0)*w;let f=1,note='';
+  if(reason==='resign'){if(y<2){f=0;note='২ বছরের কম — রিজাইনে প্রাপ্য নেই'}else if(y<5){f=1/3;note='২–৫ বছর — ১/৩ অংশ'}else if(y<10){f=2/3;note='৫–১০ বছর — ২/৩ অংশ'}else note='১০+ বছর — পূর্ণ'}
+  return{y:r2(y),w,base:r2(base),f,amt:ov>0?ov:r2(base*f),note};
+}
+function vHXeos(){
+  hrInit();D.eos=D.eos||[];const E=D.emp.filter(e=>e.active!==false),eid=+(MSEL.eos||(E[0]||{}).id),e=D.emp.find(x=>x.id===eid),d=MSEL.eosd||dkey(Date.now()),rs=MSEL.eosr||'term',c=e?eosCalc(e,d,rs,0):null;
+  return hint('End of Service — চাকরি শেষের সুবিধা (EOSB)','সৌদি শ্রম আইনের নিয়ম: প্রথম ৫ বছর প্রতি বছরে অর্ধ মাসের বেতন, তার পর প্রতি বছরে ১ মাসের বেতন। রিজাইন করলে: ২ বছরের কম = 0, ২–৫ = ১/৩, ৫–১০ = ২/৩, ১০+ = পূর্ণ। এটা আনুমানিক হিসাব — চূড়ান্ত অঙ্ক শ্রম অফিস/হিসাবরক্ষকের সাথে মিলিয়ে নিন। বাংলাদেশের কর্মচারীর নিয়ম আলাদা, তাই টাকা নিজে বদলাতে পারবেন।')+
+  `<div class="card"><label style="margin-top:0">কর্মচারী</label><select class="inp" onchange="MSEL.eos=this.value;render()">${E.map(x=>`<option value="${x.id}" ${x.id===eid?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+  <div class="row"><div><label>শেষ কাজের দিন</label><input class="inp" type="date" value="${d}" onchange="MSEL.eosd=this.value;render()"></div><div><label>কারণ</label><select class="inp" onchange="MSEL.eosr=this.value;render()"><option value="term" ${rs==='term'?'selected':''}>চাকরি শেষ / ছাঁটাই</option><option value="resign" ${rs==='resign'?'selected':''}>রিজাইন</option></select></div></div>
+  ${c?`<div class="tot"><span>চাকরির বছর</span><b>${c.y}</b></div><div class="tot"><span>শেষ বেতন (মাসিক)</span><b>${mAmt(c.w,e.cur)}</b></div><div class="tot"><span>নিয়মমতো সুবিধা</span><b>${mAmt(c.base,e.cur)}</b></div><div class="tot"><span>${esc(c.note||'পূর্ণ')}</span><b>× ${r2(c.f)}</b></div>
+  <label>চূড়ান্ত টাকা (বদলাতে পারেন)</label><input class="inp" type="number" id="eos_a" value="${c.amt}"><label>পরিশোধ অ্যাকাউন্ট</label><select class="inp" id="eos_k">${bankOpts()}</select>
+  <button class="btn ok" style="margin-top:10px" onclick="eosPost(${e.id})">✓ হিসাবে পোস্ট করুন ও কর্মচারী বন্ধ করুন</button>`:'<div class="empty">কর্মচারী নেই</div>'}</div>`+
+  (D.eos.length?`<div class="card"><b>আগের পোস্ট</b>${D.eos.slice().reverse().map(x=>`<div class="tot"><span>${esc(x.name)}<br><small style="color:var(--mut)">${esc(x.d)}</small></span><b>${mAmt(x.amt,x.cur)}</b></div>`).join('')}</div>`:'');
+}
+function eosPost(id){
+  const e=D.emp.find(x=>x.id===id),d=MSEL.eosd||dkey(Date.now()),a=+inpv('eos_a')||0;if(!e)return;if(!confirm(e.name+' এর শেষ পাওনা '+a+' '+(e.cur||'BDT')+' পোস্ট ও কর্মচারী বন্ধ করবেন?'))return;
+  const b=toBase(a,e.cur),k=inpv('eos_k')||AC().cash;if(b>0)jPost('eosb',e.code,'চাকরি শেষের সুবিধা: '+e.name,[{a:'5110',d:b},{a:k,c:b}],{});
+  D.eos.push({id:Date.now(),eid:id,name:e.name,d,amt:a,cur:e.cur||'BDT'});e.active=false;e.left=d;sv();render();toast('✅ পোস্ট হয়েছে');
+}
+/* HR reports on BREP engine */
+Object.assign(BREP,{
+ hx_dir:{g:'H',t:'Employee Directory',a:'কর্মচারীর তালিকা',nop:1,cols:[['c','কোড','s'],['n','নাম','s'],['j','পদ','s'],['dp','বিভাগ','s'],['nat','জাতীয়তা','s'],['iq','ইকামা/আইডি','s'],['ie','ইকামা মেয়াদ','s'],['ph','ফোন','s'],['jn','যোগদান','s'],['g','মোট বেতন','m'],['cu','মুদ্রা','s']],rows:()=>D.emp.filter(e=>e.active!==false).map(e=>({c:e.code,n:e.name,j:e.job||'',dp:e.dp||'',nat:e.nat||'',iq:e.iq||'',ie:e.iqExp||'',ph:e.phone||'',jn:e.join||'',g:empGross(e),cu:e.cur||'BDT'}))},
+ hx_pr:{g:'H',t:'Payroll Register',a:'মাস ধরে বেতনের তালিকা (সব মুদ্রা ৳ তে)',cols:[['ym','মাস','s'],['n','কর্মচারী','s'],['cu','মুদ্রা','s'],['g','মোট বেতন','m'],['a','বোনাস/OT','m'],['d','কাটা','m'],['nt','নিট','m'],['nb','নিট (৳)','m',1],['p','পরিশোধ','s']],rows:(S,x,f,t)=>{const a=ymOf(f),b=ymOf(t-1),o=[];D.pay.filter(p=>p.ym>=a&&p.ym<=b).sort((p,q)=>p.ym<q.ym?1:-1).forEach(p=>p.rows.forEach(r=>o.push({ym:p.ym,n:r.name,cu:r.cur,g:r.gross,a:r2((+r.bonus||0)+(+r.ot||0)),d:r2(r.absAmt+(+r.lateAmt||0)+(+r.adv||0)+(+r.oded||0)),nt:rowNet(r),nb:toBase(rowNet(r),r.cur),p:r.paid?'✔':'বাকি'})));return o}},
+ hx_ys:{g:'H',t:'Payroll Summary by Employee',a:'কর্মচারী ধরে মোট বেতন (৳)',cols:[['n','কর্মচারী','s'],['m','মাস','n',1],['nb','মোট নিট (৳)','m',1]],rows:(S,x,f,t)=>{const a=ymOf(f),b=ymOf(t-1),m={};D.pay.filter(p=>p.ym>=a&&p.ym<=b).forEach(p=>p.rows.forEach(r=>{const o=m[r.eid]=m[r.eid]||{n:r.name,m:0,nb:0};o.m++;o.nb+=toBase(rowNet(r),r.cur)}));return Object.values(m).map(o=>Object.assign(o,{nb:r2(o.nb)}))}},
+ hx_ad:{g:'H',t:'Advances Balances',a:'অগ্রিমের বাকি',nop:1,cols:[['n','কর্মচারী','s'],['d','তারিখ','s'],['am','অগ্রিম','m'],['mo','মাসিক কাটা','m'],['b','বাকি','m',1],['cu','মুদ্রা','s']],rows:()=>D.advs.filter(a=>a.bal>0.004).map(a=>{const e=D.emp.find(x=>x.id===a.eid)||{};return{n:e.name||'',d:new Date(a.t).toLocaleDateString('en-GB'),am:a.amt,mo:a.monthly,b:a.bal,cu:a.cur}})},
+ hx_hc:{g:'H',t:'Headcount by Department and Nationality',a:'বিভাগ ও জাতীয়তা ধরে জনবল',nop:1,cols:[['dp','বিভাগ','s'],['nat','জাতীয়তা','s'],['k','জন','n',1],['g','মোট বেতন (৳)','m',1]],rows:()=>{const m={};D.emp.filter(e=>e.active!==false).forEach(e=>{const k=(e.dp||'—')+'|'+(e.nat||'—'),o=m[k]=m[k]||{dp:e.dp||'—',nat:e.nat||'—',k:0,g:0};o.k++;o.g+=toBase(empGross(e),e.cur)});return Object.values(m).map(o=>Object.assign(o,{g:r2(o.g)})).sort((a,b)=>a.dp.localeCompare(b.dp))}},
+ hx_sh:{g:'H',t:'Salary Change History',a:'বেতন বদলের ইতিহাস',nop:1,cols:[['d','তারিখ','s'],['n','কর্মচারী','s'],['o','আগে','m'],['w','এখন','m'],['cu','মুদ্রা','s']],rows:()=>{const o=[];D.emp.forEach(e=>(e.hist||[]).forEach(h=>o.push({t:h.t,d:new Date(h.t).toLocaleDateString('en-GB'),n:e.name,o:h.o,w:h.n,cu:e.cur||'BDT'})));return o.sort((a,b)=>b.t-a.t)}},
+ hx_lv:{g:'H',t:'Leavers',a:'যারা চাকরি ছেড়েছে',nop:1,cols:[['n','কর্মচারী','s'],['j','পদ','s'],['jn','যোগদান','s'],['l','শেষ দিন','s'],['eo','শেষ পাওনা','m'],['cu','মুদ্রা','s']],rows:()=>D.emp.filter(e=>e.active===false&&e.left).map(e=>{const x=(D.eos||[]).find(z=>z.eid===e.id)||{};return{n:e.name,j:e.job||'',jn:e.join||'',l:e.left,eo:x.amt||0,cu:e.cur||'BDT'}})}
+});
+
+Object.assign(VIEWS,{hx_dep:()=>vML('edep'),hx_job:()=>vML('job'),hx_eo:vHXeos,hx_bt:vHXbt,hx_dir:()=>repView('hx_dir'),hx_pr:()=>repView('hx_pr'),hx_ys:()=>repView('hx_ys'),hx_ad:()=>repView('hx_ad'),hx_hc:()=>repView('hx_hc'),hx_sh:()=>repView('hx_sh'),hx_lv:()=>repView('hx_lv'),ta_sh:()=>vML('shift'),ta_lt:()=>vML('ltype'),ta_lv:vTALv,ta_em:vTAEm,ta_m:vTAMon,ta_rl:()=>repView('ta_rl'),ta_ra:()=>repView('ta_ra'),ta_ro:()=>repView('ta_ro'),ta_rs:()=>repView('ta_rs'),ta_rb:()=>repView('ta_rb'),bl_ty:()=>vML('prtype'),bl_pr:()=>vML('prop'),bl_mt:vBLMt,bl_dp:vBLDp,bl_rn:vBLRn,bl_st:vBLSt,bl_ar:()=>repView('bl_ar'),bl_vc:()=>repView('bl_vc'),bl_pl:()=>repView('bl_pl'),as_t:()=>vML('astype'),as_l:()=>vML('asloc'),as_dep:()=>vML('asdep'),as_acc:vFAAcc,as_cd0:vFADep,as_dc:vFAUndo,as_lk:vFALock,as_ye:vFAYE,as_cl:vFACL,as_ci:vFACI,as_cd:vFACD,as_cp:vFACP,as_ob:vFAReg,as_dr:()=>repView('as_dr'),as_ds:()=>repView('as_ds'),as_dm:()=>repView('as_dm'),as_g1:()=>repView('as_g1'),as_g2:()=>repView('as_g2'),as_g3:()=>repView('as_g3'),as_jr:()=>repView('as_jr'),bs_fi:vBSItem,bs_day:()=>repView('bs_day'),bs_dt:()=>repView('bs_dt'),bs_bel:()=>repView('bs_bel'),bs_ibc:()=>repView('bs_ibc'),bs_pbc:()=>repView('bs_pbc'),bs_isc:()=>repView('bs_isc'),bs_hi:()=>repView('bs_hi'),bs_lo:()=>repView('bs_lo'),bs_mc:()=>repView('bs_mc'),bs_sc:()=>repView('bs_sc'),bs_cost:()=>repView('bs_cost'),bs_pos:()=>repView('bs_pos'),bs_spd:()=>repView('bs_spd'),bs_ss:()=>repView('bs_ss'),bs_mov:()=>repView('bs_mov'),bs_dead:()=>repView('bs_dead'),bs_trn:()=>repView('bs_trn'),bs_hp:()=>repView('bs_hp'),bs_stv:()=>repView('bs_stv'),bs_sup:()=>repView('bs_sup'),bs_stm:()=>repView('bs_stm'),bs_cus:()=>repView('bs_cus'),bs_nom:()=>repView('bs_nom'),bs_bkd:()=>repView('bs_bkd'),bs_cl:()=>repView('bs_cl'),bs_up:()=>repView('bs_up'),bs_pc:()=>repView('bs_pc')});
+
+Object.assign(VIEWS,{gm_br:vGMBr,gm_bank:vGMBank,gm_chq:vGMChq,gm_hij:vGMHij,hol:()=>vML('hol'),geo_c:()=>vML('geo_c'),geo_r:()=>vML('geo_r'),geo_t:()=>vML('geo_t'),geo_d:()=>vML('geo_d'),curr:()=>vML('curr'),nat:()=>vML('nat'),ship:()=>vML('ship'),drv:()=>vML('drv'),unit:()=>vML('unit')});
+
+Object.assign(VIEWS,{gm_coa:vGMCoa,gm_sec:vGMSec,bs_d:vBSDash,bs_b:vBSBr,bs_p:vBSProd,as_r:vFAReg,as_d:vFADep,as_p:vFARep,bl_c:vBLCon,bl_r:vBLRent,bl_x:vBLRep,ta_d:vTADay,ta_m:vTAMon,ta_s:vTASet,hr_e:vHREmp,hr_p:vHRPay,hr_a:vHRAdv,hr_x:vHRDoc});
 
 /* ===== SETTINGS ===== */
 function vSet(){
