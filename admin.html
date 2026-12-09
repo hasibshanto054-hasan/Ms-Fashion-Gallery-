@@ -32,7 +32,9 @@ header .sp{flex:1}
 .chip{white-space:nowrap;background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:7px 14px;font-size:13px;color:var(--tx)}
 .chip.on{background:linear-gradient(90deg,var(--pri),var(--pri2));color:#fff;border-color:transparent}
 .row{display:flex;gap:8px;align-items:center}
-.row>*{flex:1}
+.row>*{flex:1;min-width:0}
+input[type=date],input[type=time],input[type=month]{min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;min-height:44px;text-align:left}
+.inp{box-sizing:border-box}
 select,.inp{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--bd);background:var(--card);outline:0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .pc{background:var(--card);border-radius:16px;overflow:hidden;border:1px solid var(--bd);position:relative}
@@ -1426,6 +1428,7 @@ const MOD=[
   ['-','Transactions','লেনদেন'],
   ['hr_p','Payroll','মাসিক বেতন, স্লিপ ও পরিশোধ'],
   ['hr_a','Advances','কর্মচারী অগ্রিম'],
+  ['hr_h','Salary History','কোন মাসে কত তারিখে বেতন দেওয়া হয়েছে'],
   ['hx_eo','End of Service','চাকরি শেষের সুবিধা (EOSB) ও বন্ধ করা'],
   ['-','Reports','রিপোর্ট'],
   ['hr_x','Document Expiry','ইকামা / পাসপোর্ট / চুক্তি / বীমার মেয়াদ'],
@@ -1495,6 +1498,9 @@ function render(){
   let html;
   try{html=VIEWS[tab]()}catch(e){console.error(e);html='<div class="card" style="border-color:var(--bad)"><b>⚠️ এই পেজে ত্রুটি হয়েছে</b><br><small>'+esc(e.message)+'</small></div>'}
   $('#app').innerHTML=crumb()+`<div class="fade">${html}</div>`;
+  let fb=document.getElementById('fbk');if(!fb){fb=document.createElement('button');fb.id='fbk';fb.textContent='← Back';fb.onclick=()=>goBack();fb.style.cssText='position:fixed;left:12px;bottom:14px;z-index:60;padding:11px 18px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:inherit;font:inherit;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35)';document.body.appendChild(fb)}
+  fb.style.display=(tab&&tab!=='home')?'':'none';
+  const ap=document.getElementById('app');ap.style.paddingBottom=(tab&&tab!=='home')?'80px':'';
   if(tab==='pos'){const s=$('#scan');if(s)s.focus()}
 }
 
@@ -3258,13 +3264,14 @@ function vHREmp(){
   hrInit();const f=EF||{};
   return hint('Employees — কর্মচারী','কর্মচারীর তথ্য, বেতন ও ইকামা/পাসপোর্টের মেয়াদ। বেতনের মুদ্রা SAR বা ৳।')+
   (D.emp.map((e,i)=>`<div class="card" style="${e.active===false?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${esc(e.code)} · ${esc(e.name)}</b><span class="pill">${e.active===false?'বন্ধ':'চালু'}</span></div>
-  <small style="color:var(--mut)">${esc(e.job||'')} · ${esc(e.br||'')} · ${esc(e.nat||'')}</small><div class="tot"><span>মোট মাসিক বেতন</span><b>${mAmt(empGross(e),e.cur)}</b></div>
+  <small style="color:var(--mut)">${esc(e.job||'')} · ${esc(e.br||'')} · ${esc(e.nat||'')}${e.dob?' · বয়স '+Math.floor((Date.now()-new Date(e.dob))/31557600000):''}${e.edu?' · '+esc(e.edu):''}${e.phone?' · 📞 '+esc(e.phone):''}</small><div class="tot"><span>মোট মাসিক বেতন</span><b>${mAmt(empGross(e),e.cur)}</b></div>
   <div class="row" style="margin-top:6px"><button class="btn g sm" onclick="empEdit(${i})">✏️ এডিট</button><button class="btn g sm" onclick="empTog(${i})">${e.active===false?'চালু':'বন্ধ'}</button></div></div>`).join('')||'<div class="empty">কোনো কর্মচারী নেই</div>')
   +`<div class="card"><b>${f.id?'✏️ এডিট':'➕ নতুন কর্মচারী'}</b>
-  <div class="row"><div><label>নাম</label><input class="inp" id="em_n" value="${esc(f.name||'')}"></div><div><label>পদ</label><input class="inp" id="em_j" list="jobl" value="${esc(f.job||'')}"><datalist id="jobl">${jobs().map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div></div>
-  <div class="row"><div><label>দেশ / জাতীয়তা</label><input class="inp" id="em_nat" list="natl" value="${esc(f.nat||'')}"><datalist id="natl">${lstOf('nat').map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div><div><label>ইকামা / আইডি নং</label><input class="inp" id="em_i" value="${esc(f.iq||'')}"></div></div>
+  <div class="row"><div><label>নাম</label><input class="inp" id="em_n" value="${esc(f.name||'')}"></div><div><label>দেশ / জাতীয়তা</label><input class="inp" id="em_nat" list="natl" value="${esc(f.nat||'')}"><datalist id="natl">${lstOf('nat').map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div></div>
+  <div class="row"><div><label>জন্ম তারিখ (বয়স অটো)</label><input class="inp" type="date" id="em_dob" value="${esc(f.dob||'')}"></div><div><label>শিক্ষাগত যোগ্যতা</label><input class="inp" id="em_edu" placeholder="যেমন: HSC, Degree" value="${esc(f.edu||'')}"></div></div>
+  <div class="row"><div><label>ইকামা / জাতীয় আইডি নং</label><input class="inp" id="em_i" value="${esc(f.iq||'')}"></div><div><label>মোবাইল নং</label><input class="inp" id="em_ph" inputmode="tel" value="${esc(f.phone||'')}"></div></div>
+  <div class="row"><div><label>পদ</label><input class="inp" id="em_j" list="jobl" value="${esc(f.job||'')}"><datalist id="jobl">${jobs().map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></div><div><label>যোগদান</label><input class="inp" type="date" id="em_jd" value="${esc(f.join||dkey(Date.now()))}"></div></div>
   <div class="row"><div><label>ইকামা মেয়াদ</label><input class="inp" type="date" id="em_ie" value="${esc(f.iqExp||'')}"></div><div><label>পাসপোর্ট মেয়াদ</label><input class="inp" type="date" id="em_pe" value="${esc(f.passExp||'')}"></div></div>
-  <div class="row"><div><label>ফোন</label><input class="inp" id="em_ph" inputmode="tel" value="${esc(f.phone||'')}"></div><div><label>যোগদান</label><input class="inp" type="date" id="em_jd" value="${esc(f.join||dkey(Date.now()))}"></div></div>
   <div class="row"><div><label>ব্রাঞ্চ</label><select class="inp" id="em_b">${brs().map(b=>`<option ${b===f.br?'selected':''}>${esc(b)}</option>`).join('')}</select></div><div><label>শিফট</label><select class="inp" id="em_sh"><option value="">ডিফল্ট</option>${lstOf('shift').map(x=>`<option ${x.n===f.sh?'selected':''}>${esc(x.n)}</option>`).join('')}</select></div></div>
   <div class="row"><div><label>বেতনের মুদ্রা</label><select class="inp" id="em_c"><option value="BDT" ${f.cur!=='SAR'?'selected':''}>৳ BDT</option><option value="SAR" ${f.cur==='SAR'?'selected':''}>SAR</option></select></div></div>
   <div class="row"><div><label>বেসিক</label><input class="inp" type="number" id="em_bs" value="${f.basic||''}"></div><div><label>বাসা ভাতা</label><input class="inp" type="number" id="em_h" value="${f.house||''}"></div></div>
@@ -3272,12 +3279,26 @@ function vHREmp(){
   ${empExtra(f)}
   <button class="btn ok" style="margin-top:10px" onclick="empSave()">✓ ${f.id?'আপডেট':'যোগ করুন'}</button>${f.id?'<button class="btn g" style="margin-top:8px" onclick="EF=null;render()">বাতিল</button>':''}</div>`;
 }
+
+const HPY={y:new Date().getFullYear()};
+function vHRHist(){
+  hrInit();const y=HPY.y,yrs=[...new Set(D.pay.map(x=>+x.ym.slice(0,4)).concat([new Date().getFullYear()]))].sort((a,b)=>b-a);
+  const runs=D.pay.filter(x=>+x.ym.slice(0,4)===y).sort((a,b)=>a.ym<b.ym?-1:1);let tot=0;
+  return hint('Salary History — বেতনের ইতিহাস','বছর বেছে দেখুন কোন মাসে কার বেতন কত, কত তারিখে পরিশোধ হয়েছে। বেতন দিতে: Payroll মেনু।')+
+  `<div class="card"><label style="margin-top:0">বছর</label><select class="inp" onchange="HPY.y=+this.value;render()">${yrs.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></div>`+
+  (runs.map(run=>{const rows=run.rows;const net=r2(sum(rows,r=>toBase(rowNet(r),r.cur)));tot+=net;const dn=rows.filter(r=>r.paid).length;
+   return `<div class="card"><div class="row" style="justify-content:space-between"><b>${ymLab(run.ym)}</b><span class="pill">${dn}/${rows.length} পরিশোধ</span></div>
+   ${rows.map(r=>`<div class="tot"><span>${esc(r.name)}<br><small style="color:var(--mut)">${r.paid?'✅ '+(r.paidT?new Date(r.paidT).toLocaleDateString('en-GB'):'তারিখ নেই'):'⏳ বাকি'}</small></span><span>${mAmt(rowNet(r),r.cur)}</span></div>`).join('')}
+   <div class="tot b"><span>মোট (৳)</span><span>${tk(net)}</span></div><button class="btn g sm" onclick="MSEL.pay='${run.ym}';PAYP=null;tab='hr_p';render()">খুলুন</button></div>`}).join('')||'<div class="empty">এই বছরে কোনো বেতন পোস্ট নেই</div>')+
+  (runs.length?`<div class="card"><div class="tot b"><span>${y} সালের মোট বেতন</span><span>${tk(r2(tot))}</span></div></div>`:'');
+}
+Object.assign(VIEWS,{hr_h:vHRHist});
 const empGross=e=>r2((+e.basic||0)+(+e.house||0)+(+e.trans||0)+(+e.other||0));
 function empEdit(i){EF=Object.assign({},D.emp[i]);render();scrollTo(0,document.body.scrollHeight)}
 function empTog(i){D.emp[i].active=D.emp[i].active===false;sv();render()}
 function empSave(){
   hrInit();const n=inpv('em_n').trim();if(!n||!(+inpv('em_bs')>0))return toast('নাম ও বেসিক বেতন দিন');
-  const o={name:n,sh:inpv('em_sh'),job:inpv('em_j'),nat:inpv('em_nat'),iq:inpv('em_i'),iqExp:inpv('em_ie'),passExp:inpv('em_pe'),phone:inpv('em_ph'),join:inpv('em_jd'),br:inpv('em_b'),cur:inpv('em_c'),basic:+inpv('em_bs')||0,house:+inpv('em_h')||0,trans:+inpv('em_t')||0,other:+inpv('em_o')||0,dp:inpv('em_dp'),ib:inpv('em_ib').trim(),ce:inpv('em_ce'),me:inpv('em_me'),ec:inpv('em_ec'),fixDed:+inpv('em_fd')||0};
+  const o={name:n,sh:inpv('em_sh'),job:inpv('em_j'),nat:inpv('em_nat'),iq:inpv('em_i'),iqExp:inpv('em_ie'),passExp:inpv('em_pe'),phone:inpv('em_ph'),dob:inpv('em_dob'),edu:inpv('em_edu').trim(),join:inpv('em_jd'),br:inpv('em_b'),cur:inpv('em_c'),basic:+inpv('em_bs')||0,house:+inpv('em_h')||0,trans:+inpv('em_t')||0,other:+inpv('em_o')||0,dp:inpv('em_dp'),ib:inpv('em_ib').trim(),ce:inpv('em_ce'),me:inpv('em_me'),ec:inpv('em_ec'),fixDed:+inpv('em_fd')||0};
   if(EF&&EF.id){const ex=D.emp.find(e=>e.id===EF.id),og=empGross(ex),ng=empGross(o);if(og!==ng){ex.hist=ex.hist||[];ex.hist.push({t:Date.now(),o:og,n:ng})}Object.assign(ex,o)}else{D.empSeq++;D.emp.push(Object.assign({id:D.empSeq,code:'E'+pad(D.empSeq,3),active:true},o))}
   EF=null;sv();render();toast('✅ সেভ হয়েছে');
 }
@@ -3300,7 +3321,7 @@ function vHRPay(){
   return hint('Payroll — বেতন','মাস বেছে বেতন হিসাব করুন। অনুপস্থিতির কাটা (Time Attendance থেকে) ও অগ্রিম কাটা নিজে আসে। বোনাস/ওভারটাইম/অন্য কাটা বসাতে পারবেন। পোস্ট করলে হিসাবে এন্ট্রি হয়, তারপর "পরিশোধ" দিন।')+
   `<div class="card"><label style="margin-top:0">মাস</label><input class="inp" type="month" value="${ym}" onchange="MSEL.pay=this.value;PAYP=null;render()">${run?`<small style="color:var(--ok)">✅ এই মাসের বেতন পোস্ট করা হয়েছে</small>`:''}
   ${ed?`<label>পরিশোধ অ্যাকাউন্ট</label><select class="inp" id="pay_acc">${bankOpts()}</select>`:''}</div>`+
-  (rows.map((r,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b>${run?`<span class="pill">${r.paid?'✅ পরিশোধিত':'⏳ বাকি'}</span>`:''}</div>
+  (rows.map((r,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b>${run?`<span class="pill">${r.paid?'✅ পরিশোধিত'+(r.paidT?' · '+new Date(r.paidT).toLocaleDateString('en-GB'):''):'⏳ বাকি'}</span>`:''}</div>
   <div class="tot"><span>মোট বেতন</span><span>${mAmt(r.gross,r.cur)}</span></div>
   <div class="tot"><span>অনুপস্থিত ${bn(r.absd)} দিন</span><span>-${mAmt(r.absAmt,r.cur)}</span></div>${+r.lateAmt?`<div class="tot"><span>দেরি ${bn(Math.round(r.lateMin))} মিনিট</span><span>-${mAmt(r.lateAmt,r.cur)}</span></div>`:''}
   ${ed?`<div class="row"><div><label>বোনাস/ওভারটাইম</label><input class="inp" type="number" value="${(+r.bonus||0)+(+r.ot||0)||''}" onchange="PAYP.rows[${i}].bonus=+this.value||0;PAYP.rows[${i}].ot=0;render()"></div><div><label>অগ্রিম কাটা</label><input class="inp" type="number" value="${r.adv||''}" onchange="PAYP.rows[${i}].adv=+this.value||0;render()"></div><div><label>অন্য কাটা</label><input class="inp" type="number" value="${r.oded||''}" onchange="PAYP.rows[${i}].oded=+this.value||0;render()"></div></div>`:`<div class="tot"><span>বোনাস/ওভারটাইম</span><span>${mAmt((+r.bonus||0)+(+r.ot||0),r.cur)}</span></div><div class="tot"><span>অগ্রিম + অন্য কাটা</span><span>-${mAmt((+r.adv||0)+(+r.oded||0),r.cur)}</span></div>`}
@@ -3320,7 +3341,7 @@ function payPost(){
 }
 function payOne(i){
   const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym),r=run.rows[i],acc=inpv('pay_acc')||AC().cash,b=toBase(rowNet(r),r.cur);
-  jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;sv();render();
+  jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;r.paidT=Date.now();sv();render();
 }
 function payDel(ym){const i=D.pay.findIndex(x=>x.ym===ym);if(i<0||D.pay[i].rows.some(r=>r.paid)||!confirm('মুছবেন? অগ্রিম কাটা ফেরত যাবে না, হাতে ঠিক করুন।'))return;jDel(D.pay[i].jid);D.pay.splice(i,1);PAYP=null;sv();render()}
 function slipPrint(ym,eid){
@@ -3918,7 +3939,7 @@ function empExtra(f){
   <div class="row"><div><label>জরুরি যোগাযোগ</label><input class="inp" id="em_ec" value="${esc(f.ec||'')}"></div><div><label>প্রতি মাসে নির্দিষ্ট কাটা</label><input class="inp" type="number" id="em_fd" value="${f.fixDed||''}"></div></div>`;
 }
 /* payroll helpers */
-function payAll(){const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym);if(!run)return;const acc=inpv('pay_acc')||AC().cash;let n=0;run.rows.forEach((r,i)=>{if(!r.paid){const b=toBase(rowNet(r),r.cur);jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;n++}});sv();render();toast('✅ '+bn(n)+'জনের বেতন পরিশোধ হয়েছে')}
+function payAll(){const ym=msel('pay'),run=D.pay.find(x=>x.ym===ym);if(!run)return;const acc=inpv('pay_acc')||AC().cash;let n=0;run.rows.forEach((r,i)=>{if(!r.paid){const b=toBase(rowNet(r),r.cur);jPost('paysal',ym+'-'+r.eid,'বেতন পরিশোধ: '+r.name+' — '+ymLab(ym),[{a:'2200',d:b},{a:acc,c:b}],{});r.paid=true;r.paidT=Date.now();n++}});sv();render();toast('✅ '+bn(n)+'জনের বেতন পরিশোধ হয়েছে')}
 function payRegPrint(ym){
   const run=D.pay.find(x=>x.ym===ym);if(!run)return;const td='style="border:1px solid #888;padding:3px 5px"';
   printArea(`<div style="padding:12px;font-size:11px;font-family:system-ui,sans-serif"><h3 style="margin:0">${shopH()}</h3><b>Payroll Register — ${esc(ymLab(ym))}</b><hr><table style="width:100%;border-collapse:collapse"><tr><th ${td}>Employee</th><th ${td}>Cur</th><th ${td}>Gross</th><th ${td}>Bonus/OT</th><th ${td}>Absence/Late</th><th ${td}>Advance/Other</th><th ${td}>Net</th><th ${td}>Paid</th></tr>${run.rows.map(r=>`<tr><td ${td}>${esc(r.name)}</td><td ${td}>${r.cur}</td><td ${td}>${r.gross}</td><td ${td}>${r2((+r.bonus||0)+(+r.ot||0))}</td><td ${td}>${r2(r.absAmt+(+r.lateAmt||0))}</td><td ${td}>${r2((+r.adv||0)+(+r.oded||0))}</td><td ${td}><b>${rowNet(r)}</b></td><td ${td}>${r.paid?'✔':''}</td></tr>`).join('')}</table></div>`,'payroll-'+ym);
