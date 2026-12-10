@@ -314,6 +314,7 @@ async function cloudPush(manual){
     await dbPut('catalog',catalogObj(),tok);
     await dbPut('status',st,tok);
     try{await dbPut('cashierCat',cashCatObj(),tok)}catch(e){}
+    try{await staffPublish(tok)}catch(e){}
     await dbPut('admin/db',{savedAt:D.savedAt||Date.now(),json:JSON.stringify(D)},tok);
     setSync('ok');if(manual)toast('☁️ কাস্টমার অ্যাপে পাবলিশ হয়েছে');
   }catch(e){setSync('err');if(manual)toast('❌ পাবলিশ হয়নি: '+e.message)}
@@ -1227,6 +1228,8 @@ const MOD=[
   ['-','Accounts and Security','অ্যাকাউন্ট ও সিকিউরিটি'],
   ['gm_coa','Chart of Accounts','হিসাবের তালিকা'],
   ['gm_sec','Security - Manager Password','ম্যানেজার পাসওয়ার্ড'],
+  ['gm_staff','Staff and Roles','স্টাফ ও রোল — কে কী দেখবে'],
+  ['gm_sreq','Staff Requests','স্টাফের অনুরোধ (স্টক গোনা, মাল রিসিভ) ও হাজিরা'],
   ['cash','Cashiers and Cancel PIN','ক্যাশিয়ার অ্যাকাউন্ট ও ক্যানসেল পিন']]},
  {k:'BS',t:'Top Management Reports - BS',b:'ম্যানেজমেন্ট রিপোর্ট — লাভ, খরচ, বিক্রয় বিশ্লেষণ, স্টক, হিসাব',ico:'📊',num:true,items:[
   ['-','Management Overview','ম্যানেজমেন্ট এক নজরে'],
@@ -1442,9 +1445,156 @@ const MOD=[
   ['hx_lv','Leavers','যারা চাকরি ছেড়েছে']]}
 ];
 const NAV=MOD.map(m=>[m.k,m.t,m.items.map(i=>[i[0],i[1]])]);
+
+/* ===== Staff & Roles (company owner -> manager -> staff) ===== */
+const ROLE_PRESETS=[
+ {id:'mgr',tools:['stock_view','stock_count','receive','attend','slip'],name:'Manager / ম্যানেজার',mods:['GM','BS','GL','AS','VA','BL','ST','PM','BC','OO','CS','TA','PYX'],dash:true,set:false},
+ {id:'acc',tools:['attend','slip'],name:'Accountant / হিসাবরক্ষক',mods:['GL','VA','AS','BS'],dash:true,set:false},
+ {id:'sk',tools:['stock_view','stock_count','receive','attend'],name:'Store Keeper / স্টোরকিপার',mods:['ST','BC','PM'],dash:false,set:false},
+ {id:'hr',tools:['attend','slip'],name:'HR / এইচআর',mods:['TA','PYX'],dash:false,set:false},
+ {id:'sal',tools:['stock_view','attend'],name:'Sales / সেলস',mods:['ST','OO','PM'],dash:false,set:false}];
+const STAFF_TOOLS=[['stock_view','📦 স্টক দেখা'],['stock_count','📝 স্টক গোনা'],['receive','🚚 মাল রিসিভ'],['attend','🕒 হাজিরা'],['slip','🧾 বেতন স্লিপ']];
+function stInit(){if(!D.roles||!D.roles.length)D.roles=JSON.parse(JSON.stringify(ROLE_PRESETS));D.staff=D.staff||[];D.slog=D.slog||[]}
+let STAFF=null;try{STAFF=JSON.parse(SS.getItem('msf_staff')||'null')}catch(e){}
+let LOCK=false;try{LOCK=SS.getItem('msf_lock')==='1'}catch(e){}
+const stRole=()=>STAFF?((D.roles||[]).find(r=>r.id===STAFF.role)||{mods:[]}):null;
+function allowedTab(t){
+  if(!STAFF)return true;const r=stRole();if(!r)return false;
+  if(t==='home')return true;if(t==='dash')return !!r.dash;if(t==='set')return !!r.set;
+  const m=t.startsWith('m_')?{k:t.slice(2)}:modOf(t);
+  return m?r.mods.includes(m.k):true;
+}
+const visMods=()=>STAFF?MOD.filter(m=>(stRole().mods||[]).includes(m.k)):MOD;
+function stLogin(){
+  stInit();const u=inpv('sl_u').trim().toLowerCase(),pw=inpv('sl_p');
+  const x=D.staff.find(z=>z.user.toLowerCase()===u&&z.pw===pw&&z.active!==false);
+  if(!x)return toast('❌ ইউজার বা পাসওয়ার্ড ভুল');
+  STAFF={id:x.id,name:x.name,role:x.role};SS.setItem('msf_staff',JSON.stringify(STAFF));
+  D.slog.unshift({t:Date.now(),n:x.name,u:x.user,a:'login'});D.slog.length=Math.min(D.slog.length,200);sv();tab='home';render();
+}
+function stOwner(){
+  const v=prompt('ম্যানেজার / মালিকের পাসওয়ার্ড দিন');if(v===null)return;
+  if(v!==D.set.pass)return toast('❌ ভুল পাসওয়ার্ড');
+  LOCK=false;SS.removeItem('msf_lock');STAFF=null;SS.removeItem('msf_staff');tab='home';render();
+}
+function stLockOn(){stInit();if(!D.staff.some(x=>x.active!==false))return toast('আগে অন্তত একজন স্টাফ যোগ করুন');LOCK=true;SS.setItem('msf_lock','1');STAFF=null;SS.removeItem('msf_staff');tab='home';render()}
+function stOut(){STAFF=null;SS.removeItem('msf_staff');tab='home';render()}
+function lockScreen(){
+  return `<div class="empty"><div style="font-size:50px">👤</div><h2>Staff Login</h2><input class="inp" id="sl_u" placeholder="ইউজারনেম" autocapitalize="none" style="max-width:280px;margin:auto"><br><input class="inp" type="password" id="sl_p" placeholder="পাসওয়ার্ড" style="max-width:280px;margin:auto" onkeydown="if(event.key==='Enter')stLogin()"><br><button class="btn ok" style="max-width:280px" onclick="stLogin()">লগইন</button><br><button class="btn g" style="max-width:280px;margin-top:8px" onclick="stOwner()">🔑 মালিক / ম্যানেজার আনলক</button></div>`;
+}
+let RF=null,SF=null;
+function vStaff(){
+  stInit();const f=SF||{},rf=RF||{mods:[],tools:[]};
+  const rl=D.roles.map((r,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b><span class="pill">${bn(D.staff.filter(x=>x.role===r.id).length)} জন</span></div><small style="color:var(--mut)">${r.mods.join(', ')||'—'}${r.dash?' · Dashboard':''}${r.set?' · Settings':''}<br>📱 ${(r.tools||[]).join(', ')||'—'}</small><div class="row" style="margin-top:6px"><button class="btn g sm" onclick="roleEdit(${i})">✏️ এডিট</button><button class="btn g sm" style="color:var(--bad)" onclick="roleDel(${i})">🗑️</button></div></div>`).join('');
+  const sl=D.staff.map((x,i)=>{const r=D.roles.find(z=>z.id===x.role);return `<div class="card" style="${x.active===false?'opacity:.6':''}"><div class="row" style="justify-content:space-between"><b>${esc(x.name)}</b><span class="pill">${esc(r?r.name.split('/')[0]:'?')}</span></div><small style="color:var(--mut)">ইউজার: <b>${esc(x.user)}</b> · পাসওয়ার্ড: <b>${esc(x.pw)}</b></small><div class="row" style="margin-top:6px"><button class="btn g sm" onclick="stfEdit(${i})">✏️ এডিট</button><button class="btn g sm" onclick="stfTog(${i})">${x.active===false?'চালু':'বন্ধ'}</button><button class="btn g sm" style="color:var(--bad)" onclick="stfDel(${i})">🗑️</button></div></div>`}).join('');
+  const lg=(D.slog||[]).slice(0,10).map(l=>`<div class="tot"><span>${esc(l.n)}</span><span>${fdt(l.t)}</span></div>`).join('');
+  return hint('Staff & Roles — স্টাফ ও রোল','রোল বানিয়ে ঠিক করুন কে কোন মডিউল দেখবে। স্টাফ যোগ করুন, তারপর "স্টাফ লগইন মোড" চালু করলে এই ডিভাইসে শুধু স্টাফের ইউজার/পাসওয়ার্ডে ঢোকা যাবে, মালিক পাসওয়ার্ড দিয়ে আনলক করবেন।')+
+  `<div class="card"><button class="btn ok" onclick="stLockOn()">🔒 স্টাফ লগইন মোড চালু করুন</button><small style="color:var(--mut)">এই ডিভাইসে মালিকের স্ক্রিন বন্ধ হয়ে স্টাফ লগইন আসবে।</small></div>
+  <h3 style="margin:10px 0 4px">রোল</h3>${rl}
+  <div class="card"><b>${RF&&RF.id?'✏️ রোল এডিট':'➕ নতুন রোল'}</b><label>রোলের নাম</label><input class="inp" id="rl_n" value="${esc(rf.name||'')}">
+  <label>কোন মডিউল দেখতে পারবে</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${MOD.map(m=>`<label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" class="rl_m" value="${m.k}" ${rf.mods.includes(m.k)?'checked':''}> ${m.ico} ${m.k}</label>`).join('')}</div>
+  <label>স্টাফ অ্যাপে কোন টুল পাবে (staff.html)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${STAFF_TOOLS.map(t=>`<label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" class="rl_t" value="${t[0]}" ${(rf.tools||[]).includes(t[0])?'checked':''}> ${t[1]}</label>`).join('')}</div>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rl_d" ${rf.dash?'checked':''}> 📊 Dashboard</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="rl_s" ${rf.set?'checked':''}> 🔧 Settings</label>
+  <button class="btn ok" style="margin-top:8px" onclick="roleSave()">✓ সেভ</button>${RF?'<button class="btn g" style="margin-top:6px" onclick="RF=null;render()">বাতিল</button>':''}</div>
+  <h3 style="margin:10px 0 4px">স্টাফ</h3>${sl||'<div class="empty">কোনো স্টাফ নেই</div>'}
+  <div class="card"><b>${SF&&SF.id?'✏️ স্টাফ এডিট':'➕ নতুন স্টাফ'}</b><label>নাম</label><input class="inp" id="sf_n" value="${esc(f.name||'')}">
+  <div class="row"><div><label>ইউজারনেম</label><input class="inp" id="sf_u" maxlength="10" autocapitalize="none" value="${esc(f.user||'')}"></div><div><label>পাসওয়ার্ড (১–১০)</label><input class="inp" id="sf_p" maxlength="10" value="${esc(f.pw||'')}"></div></div>
+  <label>কর্মচারী (বেতন স্লিপের জন্য, ঐচ্ছিক)</label><select class="inp" id="sf_e"><option value="">— নেই —</option>${(D.emp||[]).map(e=>`<option value="${e.id}" ${+f.eid===e.id?'selected':''}>${esc(e.code)} · ${esc(e.name)}</option>`).join('')}</select>
+  <label>রোল</label><select class="inp" id="sf_r">${D.roles.map(r=>`<option value="${r.id}" ${r.id===f.role?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+  <button class="btn ok" style="margin-top:8px" onclick="stfSave()">✓ সেভ</button>${SF?'<button class="btn g" style="margin-top:6px" onclick="SF=null;render()">বাতিল</button>':''}</div>`+
+  (lg?`<div class="card"><b>সাম্প্রতিক স্টাফ লগইন</b>${lg}</div>`:'');
+}
+function roleEdit(i){RF=JSON.parse(JSON.stringify(D.roles[i]));render();scrollTo(0,document.body.scrollHeight/3)}
+function roleDel(i){const r=D.roles[i];if(D.staff.some(x=>x.role===r.id))return toast('এই রোলে স্টাফ আছে');if(!confirm('মুছবেন?'))return;D.roles.splice(i,1);sv();render()}
+function roleSave(){
+  const n=inpv('rl_n').trim();if(!n)return toast('রোলের নাম দিন');
+  const o={name:n,tools:[...document.querySelectorAll('.rl_t:checked')].map(e=>e.value),mods:[...document.querySelectorAll('.rl_m:checked')].map(e=>e.value),dash:document.getElementById('rl_d').checked,set:document.getElementById('rl_s').checked};
+  if(RF&&RF.id)Object.assign(D.roles.find(r=>r.id===RF.id),o);else D.roles.push(Object.assign({id:'r'+Date.now().toString(36)},o));
+  RF=null;sv();render();toast('✅ রোল সেভ হয়েছে');stSyncAll();
+}
+function stfEdit(i){SF=Object.assign({},D.staff[i]);render()}
+const sPw=p=>String(p)+'~msf26';
+const sEmail=u=>String(u).toLowerCase()+'@staff.msf';
+const toolMap=role=>{const r=(D.roles||[]).find(z=>z.id===role)||{tools:[]},m={};(r.tools||[]).forEach(t=>m[t]=true);return m};
+async function stPush(x){
+  if(!cloudOn()||!x.uid)return;
+  try{const tok=await authTok();await dbPut('staffUsers/'+x.uid,{name:x.name,user:x.user,role:x.role,tools:toolMap(x.role),active:x.active!==false},tok)}
+  catch(e){toast('❌ ক্লাউডে সেভ হয়নি: '+e.message)}
+}
+async function stSyncAll(){for(const x of (D.staff||[]))await stPush(x)}
+function stfTog(i){D.staff[i].active=D.staff[i].active===false;sv();render();stPush(D.staff[i])}
+function stfDel(i){if(!confirm('মুছবেন? (স্টাফ অ্যাপে ঢোকা বন্ধ হবে)'))return;const x=D.staff[i];x.active=false;stPush(x).then(()=>{D.staff.splice(i,1);sv();render()})}
+async function stfSave(){
+  stInit();const n=inpv('sf_n').trim(),u=inpv('sf_u').trim().toLowerCase(),pw=inpv('sf_p');
+  if(!n)return toast('নাম দিন');if(!/^[a-z0-9]{1,10}$/.test(u))return toast('কোড নম্বর: ১–১০ অক্ষর, ইংরেজি ছোট হাতের অক্ষর/সংখ্যা (যেমন: 1 বা st101)');
+  if(pw.length<1||pw.length>10)return toast('পাসওয়ার্ড ১–১০ অক্ষর');
+  if(D.staff.some(x=>x.user.toLowerCase()===u&&(!SF||x.id!==SF.id)))return toast('এই কোড আছে');
+  const o={name:n,user:u,pw,role:inpv('sf_r'),eid:+inpv('sf_e')||0};
+  const ex=SF&&SF.id?D.staff.find(x=>x.id===SF.id):null;
+  if(cloudOn()){
+    try{
+      toast('অপেক্ষা করুন...');
+      if(!ex||!ex.uid){
+        let uid;try{uid=(await fbAuth('signUp',{email:sEmail(u),password:sPw(pw),returnSecureToken:true})).localId}
+        catch(e){if(/EMAIL_EXISTS/.test(e.message))return toast('এই কোড আগে ব্যবহার হয়েছে — অন্য কোড দিন');throw e}
+        o.uid=uid;
+      }else if(ex.pw!==pw){
+        const j=await fbAuth('signInWithPassword',{email:sEmail(ex.user),password:sPw(ex.pw),returnSecureToken:true});
+        await fbAuth('update',{idToken:j.idToken,password:sPw(pw),returnSecureToken:false});
+      }
+    }catch(e){return toast('❌ '+e.message+(/OPERATION_NOT_ALLOWED/.test(e.message)?' (Firebase এ Email/Password চালু করুন)':''))}
+  }else toast('⚠️ ক্লাউড বন্ধ — স্টাফ অ্যাপে ঢুকতে ক্লাউড লাগবে');
+  let x;if(ex){Object.assign(ex,o);x=ex}else{x=Object.assign({id:'s'+Date.now().toString(36),active:true},o);D.staff.push(x)}
+  SF=null;sv();render();toast('✅ স্টাফ সেভ হয়েছে');stPush(x);
+}
+function staffCatObj(){
+  const lo=+((D.set||{}).lowStock)||5;
+  return{v:Date.now(),shop:D.set.shop||'',products:D.products.filter(p=>!p.hidden).map(p=>({i:p.id,n:p.name,c:p.code||'',k:[...new Set([p.code].concat((p.units||[]).map(u=>u.bc)).filter(Boolean).map(String))],s:Math.round((+p.stock||0)*100)/100,m:+p.min>0?+p.min:lo}))};
+}
+function staffSlips(x){
+  const o=[];(D.pay||[]).forEach(run=>{const r=run.rows.find(z=>z.eid===x.eid);if(!r)return;
+    const gross=r2(+r.gross||0),bon=r2((+r.bonus||0)+(+r.ot||0)),adv=r2(+r.adv||0),net=r2(rowNet(r)),ded=r2(gross+bon-adv-net);
+    o.push({ym:run.ym,lab:ymLab(run.ym),cur:r.cur||'BDT',gross,ded,bon,adv,net,paid:!!r.paid,pt:r.paidT||0})});
+  return o.sort((a,b)=>a.ym<b.ym?1:-1).slice(0,12);
+}
+async function staffPublish(tok){
+  await dbPut('staffCat',staffCatObj(),tok);
+  for(const x of (D.staff||[]))if(x.uid&&x.eid)await dbPut('staffSlip/'+x.uid,staffSlips(x),tok);
+}
+/* staff requests & attendance inbox */
+let SRQ=null;
+async function srqLoad(){
+  try{const tok=await authTok();SRQ={req:await dbGet('staffReq',tok)||{},att:await dbGet('staffAtt',tok)||{}};render()}
+  catch(e){toast('❌ '+e.message)}
+}
+function vSReq(){
+  stInit();if(!SRQ){setTimeout(srqLoad,0);return hint('Staff Requests — স্টাফের অনুরোধ ও হাজিরা','লোড হচ্ছে...')}
+  const nm=uid=>((D.staff||[]).find(x=>x.uid===uid)||{}).name||uid;
+  const L=[];Object.keys(SRQ.req||{}).forEach(uid=>Object.keys(SRQ.req[uid]||{}).forEach(rid=>L.push(Object.assign({uid,rid},SRQ.req[uid][rid]))));
+  L.sort((a,b)=>b.t-a.t);const nw=L.filter(r=>r.st==='new'),old=L.filter(r=>r.st!=='new').slice(0,15);
+  const rowH=(r,btn)=>{const p=P(+r.pid);return `<div class="card"><div class="row" style="justify-content:space-between"><b>${r.k==='count'?'📝 স্টক গোনা':'🚚 মাল রিসিভ'}</b><span class="pill">${esc(nm(r.uid))}</span></div>${esc(r.n)}<br><small style="color:var(--mut)">${fdt(r.t)}${r.note?' · '+esc(r.note):''}</small>
+   <div class="tot"><span>${r.k==='count'?'গুনে পেয়েছে':'এসেছে'}</span><b>${r.qty}</b></div><div class="tot"><span>এখন সিস্টেমে</span><span>${p?p.stock||0:'—'}</span></div>${btn?`<div class="row"><button class="btn ok sm" onclick="srqDo('${r.uid}','${r.rid}',1)">✓ গ্রহণ</button><button class="btn g sm" onclick="srqDo('${r.uid}','${r.rid}',0)">✕ বাতিল</button></div>`:`<span class="pill">${r.st==='ok'?'✅ গৃহীত':'❌ বাতিল'}</span>`}</div>`};
+  const day=dateVal(Date.now()),att=Object.keys(SRQ.att||{}).map(uid=>{const d=SRQ.att[uid]||{};return{n:nm(uid),a:d[day]||{}, c:Object.keys(d).length}});
+  const hmm=t=>t?new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'—';
+  return hint('Staff Requests — স্টাফের অনুরোধ ও হাজিরা','স্টাফ অ্যাপ থেকে আসা স্টক গোনা/মাল রিসিভ এখানে গ্রহণ বা বাতিল করুন। গ্রহণ করলে স্টক বদলাবে।')+
+   `<div class="card"><button class="btn g" onclick="SRQ=null;render()">🔄 রিফ্রেশ</button></div><h3 style="margin:8px 0 4px">⏳ অপেক্ষায় (${bn(nw.length)})</h3>${nw.map(r=>rowH(r,1)).join('')||'<div class="empty">কোনো অনুরোধ নেই</div>'}
+   <h3 style="margin:8px 0 4px">🕒 আজকের হাজিরা</h3><div class="card">${att.map(a=>`<div class="tot"><span>${esc(a.n)}</span><span>${hmm(a.a.in)} → ${hmm(a.a.out)}</span></div>`).join('')||'<div class="empty">কেউ চেক-ইন করেনি</div>'}</div>`+
+   (old.length?`<h3 style="margin:8px 0 4px">আগের অনুরোধ</h3>${old.map(r=>rowH(r,0)).join('')}`:'');
+}
+async function srqDo(uid,rid,ok){
+  const r=(SRQ.req[uid]||{})[rid];if(!r||r.st!=='new')return;
+  if(ok){const p=P(+r.pid);if(!p)return toast('পণ্য পাওয়া যায়নি');
+    if(r.k==='count'){const d=r2(+r.qty-(p.stock||0));if(d)stockMove(p.id,d,'adj','স্টক গণনা — '+r.by+(r.note?' ('+r.note+')':''))}
+    else stockMove(p.id,+r.qty,'adj','মাল রিসিভ — '+r.by+(r.note?' ('+r.note+')':''));
+    sv()}
+  r.st=ok?'ok':'no';
+  try{await dbPut('staffReq/'+uid+'/'+rid,r,await authTok());render();toast(ok?'✅ স্টক আপডেট হয়েছে':'বাতিল করা হয়েছে')}catch(e){toast('❌ '+e.message)}
+}
+
 const modOf=t=>MOD.find(m=>m.items.some(i=>i[0]===t&&i[0]!=='-'))||(t==='pos'?MOD.find(m=>m.k==='ST'):null);
 const NAVH=[];
 function goTab(t){
+  if(!allowedTab(t))return toast('⛔ এই অংশে আপনার অনুমতি নেই');
   if(t!==tab){NAVH.push(tab);if(NAVH.length>40)NAVH.shift();try{history.pushState({t},'')}catch(e){}}
   tab=t;render();scrollTo(0,0);
 }
@@ -1462,8 +1612,8 @@ function vHome(){
   const cb=cloudOn()?'':`<div class="card" style="border:1px solid var(--bad)"><b>⚠️ Cloud backup is OFF</b><br><small style="color:var(--mut)">Your data lives only inside this browser. If the browser clears its data, everything is lost. Turn on the free Firebase cloud (SETUP-FIREBASE.txt) — then everything is saved online automatically, for years.</small></div>`;
   const ba=bkAge(),bk=cb+(ba<0||ba>=2?`<div class="card" style="border:1px solid var(--warn)" onclick="bkNow()"><b>💾 ${ba<0?'No backup taken yet':'Last backup '+ba+' days ago'}</b><br><small style="color:var(--mut)">Your products and entries live only in this browser. Tap to download a backup file — restore it any time from Settings.</small></div>`:'');
   return bk+`<h2 style="margin:8px 0 2px">Main Menu</h2><small style="color:var(--mut)">মডিউল বেছে নিন</small>
-  ${MOD.map(m=>`<div class="card mnu" onclick="goTab('m_${m.k}')"><div class="mi">${m.ico}</div><div class="mt"><b>${m.t}</b><br><small>${m.b}</small>${note[m.k]?`<br><small style="color:var(--warn)">${note[m.k]}</small>`:''}</div><div class="ma">›</div></div>`).join('')}
-  <div class="row"><button class="btn g" onclick="goTab('dash')">📊 Dashboard</button><button class="btn g" onclick="goTab('set')">🔧 Settings</button></div>`;
+  ${visMods().map(m=>`<div class="card mnu" onclick="goTab('m_${m.k}')"><div class="mi">${m.ico}</div><div class="mt"><b>${m.t}</b><br><small>${m.b}</small>${note[m.k]?`<br><small style="color:var(--warn)">${note[m.k]}</small>`:''}</div><div class="ma">›</div></div>`).join('')}
+  <div class="row">${!STAFF||stRole().dash?'<button class="btn g" onclick="goTab(\'dash\')">📊 Dashboard</button>':''}${!STAFF||stRole().set?'<button class="btn g" onclick="goTab(\'set\')">🔧 Settings</button>':''}</div>${STAFF?`<div class="card"><b>👤 ${esc(STAFF.name)}</b><br><button class="btn g sm" style="margin-top:6px" onclick="stOut()">🚪 স্টাফ লগআউট</button></div>`:''}`;
 }
 function numOf(m,it){let n=0;for(const x of m.items){if(x[0]==='-')n=0;else n++;if(x===it)return n}return 0}
 function vMod(k){
@@ -1487,7 +1637,7 @@ const chipsK=(list,cur,setter)=>`<div class="chips">${list.map(x=>`<button class
 
 function render(){
   $('#hi').textContent=hiText();
-  $('#lo').style.display=logged?'':'none';
+  $('#lo').style.display=(logged&&!STAFF&&!LOCK)?'':'none';
   const hm=$('#hm');if(hm)hm.style.display=logged?'':'none';
   if(!logged){
     $('#app').innerHTML=cloudOn()
@@ -1495,6 +1645,8 @@ function render(){
       :`<div class="empty"><div style="font-size:50px">🔐</div><h2>Admin Login</h2><input class="inp" type="password" id="ap" placeholder="পাসওয়ার্ড" style="max-width:280px;margin:auto" onkeydown="if(event.key==='Enter')login()"><br><button class="btn" style="max-width:280px" onclick="login()">🔓 লগইন</button><div style="font-size:12px;margin-top:10px">ডিফল্ট পাসওয়ার্ড: admin123 (সেটিংসে বদলে নিন)</div></div>`;
     return;
   }
+  if(logged&&LOCK&&!STAFF){$('#app').innerHTML=lockScreen();const fb0=document.getElementById('fbk');if(fb0)fb0.style.display='none';return}
+  if(STAFF&&!allowedTab(tab))tab='home';
   let html;
   try{html=VIEWS[tab]()}catch(e){console.error(e);html='<div class="card" style="border-color:var(--bad)"><b>⚠️ এই পেজে ত্রুটি হয়েছে</b><br><small>'+esc(e.message)+'</small></div>'}
   $('#app').innerHTML=crumb()+`<div class="fade">${html}</div>`;
@@ -3991,6 +4143,7 @@ Object.assign(VIEWS,{hx_dep:()=>vML('edep'),hx_job:()=>vML('job'),hx_eo:vHXeos,h
 
 Object.assign(VIEWS,{gm_br:vGMBr,gm_bank:vGMBank,gm_chq:vGMChq,gm_hij:vGMHij,hol:()=>vML('hol'),geo_c:()=>vML('geo_c'),geo_r:()=>vML('geo_r'),geo_t:()=>vML('geo_t'),geo_d:()=>vML('geo_d'),curr:()=>vML('curr'),nat:()=>vML('nat'),ship:()=>vML('ship'),drv:()=>vML('drv'),unit:()=>vML('unit')});
 
+Object.assign(VIEWS,{gm_staff:vStaff,gm_sreq:vSReq});
 Object.assign(VIEWS,{gm_coa:vGMCoa,gm_sec:vGMSec,bs_d:vBSDash,bs_b:vBSBr,bs_p:vBSProd,as_r:vFAReg,as_d:vFADep,as_p:vFARep,bl_c:vBLCon,bl_r:vBLRent,bl_x:vBLRep,ta_d:vTADay,ta_m:vTAMon,ta_s:vTASet,hr_e:vHREmp,hr_p:vHRPay,hr_a:vHRAdv,hr_x:vHRDoc});
 
 /* ===== SETTINGS ===== */
