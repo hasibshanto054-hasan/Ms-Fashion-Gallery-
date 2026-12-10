@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f4e8c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Staff">
+<title>Staff Portal</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--pri:#1f4e8c;--bg:#f0f2f5;--card:#fff;--tx:#1b2430;--mut:#6b7686;--bd:#d7dde6;--ok:#16a34a;--bad:#dc2626;--warn:#d97706}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--tx);padding-bottom:40px}
+.top{background:var(--pri);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+.top b{flex:1}.top small{opacity:.85;display:block;font-weight:400}
+.top button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:10px;padding:8px 12px;font:inherit}
+.wrap{max-width:560px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+.inp{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;font:inherit;background:#fff;margin:4px 0 8px}
+.btn{width:100%;padding:13px;border:0;border-radius:10px;background:var(--pri);color:#fff;font:inherit;font-weight:700}
+.btn.g{background:#e6eaf0;color:var(--tx)}.btn.ok{background:var(--ok)}.btn.sm{width:auto;padding:8px 14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:18px 8px;text-align:center;font-weight:700}
+.tile i{display:block;font-style:normal;font-size:40px;margin-bottom:6px}
+.login{max-width:340px;margin:0 auto;padding:30px 20px;text-align:center}
+.login .logo{font-size:64px}.login h2{margin:6px 0 2px;color:var(--pri)}
+.login label{display:block;text-align:left;font-size:12px;color:var(--mut)}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}
+.tot{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #eef1f5}
+.pill{background:#e6eaf0;border-radius:99px;padding:2px 10px;font-size:12px}
+.low{color:var(--bad);font-weight:700}
+.toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:12px;z-index:99;max-width:90%}
+.empty{text-align:center;color:var(--mut);padding:24px}
+</style></head><body>
+<div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const _st=n=>{try{const s=window[n];s.setItem('_t','1');s.removeItem('_t');return s}catch(e){const m={};return{getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]}}}};
+const LS=_st('localStorage');
+const jget=(k,d)=>{try{const v=JSON.parse(LS.getItem(k));return v==null?d:v}catch(e){return d}},jset=(k,v)=>{try{LS.setItem(k,JSON.stringify(v))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bn=n=>String(n).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]);
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+const dkey=t=>{const d=new Date(t||Date.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const hm=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const fdt=t=>new Date(t).toLocaleString('en-GB',{dateStyle:'short',timeStyle:'short'});
+
+/* ---- cloud (same Firebase as the shop) ---- */
+const CLOUD={apiKey:'',dbUrl:''};
+try{const x=new XMLHttpRequest();x.open('GET','cloud.json?'+Date.now(),false);x.send();if(x.status==200){const j=JSON.parse(x.responseText);if(j.apiKey)CLOUD.apiKey=j.apiKey;if(j.dbUrl)CLOUD.dbUrl=j.dbUrl;if(j.authBase)CLOUD.authBase=j.authBase;if(j.tokBase)CLOUD.tokBase=j.tokBase}}catch(e){}
+const dbu=(p,tok)=>String(CLOUD.dbUrl).replace(/\/+$/,'')+'/'+p+'.json'+(tok?'?auth='+encodeURIComponent(tok):'');
+const AUTH={tok:'',exp:0,rt:LS.getItem('st_rt')||''};
+async function signIn(user,pw){
+  const base=CLOUD.authBase||'https://identitytoolkit.googleapis.com';
+  const r=await fetch(base+'/v1/accounts:signInWithPassword?key='+encodeURIComponent(CLOUD.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:user+'@staff.msf',password:pw+'~msf26',returnSecureToken:true})});
+  const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||'login failed');
+  AUTH.tok=j.idToken;AUTH.exp=Date.now()+(Math.max(60,+j.expiresIn||3600)-60)*1000;AUTH.rt=j.refreshToken;LS.setItem('st_rt',AUTH.rt);return j.localId;
+}
+async function tok(){
+  if(AUTH.tok&&Date.now()<AUTH.exp)return AUTH.tok;
+  if(!AUTH.rt)throw new Error('NOAUTH');
+  const base=CLOUD.tokBase||'https://securetoken.googleapis.com';
+  const r=await fetch(base+'/v1/token?key='+encodeURIComponent(CLOUD.apiKey),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(AUTH.rt)});
+  const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||'token');
+  AUTH.tok=j.id_token;AUTH.exp=Date.now()+(Math.max(60,+j.expires_in||3600)-60)*1000;AUTH.rt=j.refresh_token||AUTH.rt;LS.setItem('st_rt',AUTH.rt);return AUTH.tok;
+}
+async function dbGet(p){const r=await fetch(dbu(p,await tok()));if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+async function dbPut(p,v){const r=await fetch(dbu(p,await tok()),{method:'PUT',body:JSON.stringify(v)});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+
+/* ---- tools the manager can switch on per role ---- */
+const TOOLS={stock_view:['📦','স্টক দেখা'],stock_count:['📝','স্টক গোনা'],receive:['🚚','মাল রিসিভ'],attend:['🕒','হাজিরা'],slip:['🧾','বেতন স্লিপ']};
+let ME=jget('st_me',null),CAT=jget('st_cat',null),view='home',Q='',LOWONLY=false,PICK=null,REQ=[],SLIP=null,ATT=null;
+
+function loginScreen(){
+  const shop=LS.getItem('st_shop')||'Staff Portal';
+  return `<div class="login"><div class="logo">🏬</div><h2>${esc(shop)}</h2><small style="color:var(--mut)">কর্মচারী পোর্টাল / بوابة الموظفين</small><div style="height:18px"></div>
+  <label>কোড নম্বর</label><input class="inp" id="lu" maxlength="10" autocapitalize="none" autocomplete="username" inputmode="text">
+  <label>পাসওয়ার্ড</label><input class="inp" id="lp" maxlength="10" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+  <label>তারিখ</label><input class="inp" value="${dkey()}" readonly>
+  <button class="btn" onclick="login()">লগইন / تسجيل الدخول</button></div>`;
+}
+const topBar=t=>`<div class="top"><div style="flex:1"><b>${esc(t)}</b><small>${esc(ME.name)} · ${esc(ME.user)}</small></div>${view!=='home'?'<button onclick="go(\'home\')">← পিছনে</button>':''}<button onclick="logout()">লগআউট</button></div>`;
+function go(v){view=v;Q='';PICK=null;LOWONLY=false;render();if(v==='stock_count'||v==='receive')loadReq();if(v==='slip')loadSlip();if(v==='attend')loadAtt();if(v==='stock_view'||v==='stock_count'||v==='receive')loadCat()}
+function render(){
+  const a=$('#app');
+  if(!ME){a.innerHTML=loginScreen();return}
+  const tl=Object.keys(ME.tools||{}).filter(k=>ME.tools[k]&&TOOLS[k]);
+  if(view!=='home'&&!tl.includes(view))view='home';
+  if(view==='home'){
+    a.innerHTML=topBar(LS.getItem('st_shop')||'Staff Portal')+`<div class="wrap"><div class="grid">${tl.map(k=>`<div class="tile" onclick="go('${k}')"><i>${TOOLS[k][0]}</i>${TOOLS[k][1]}</div>`).join('')}</div>${tl.length?'':'<div class="empty">আপনার জন্য কোনো টুল চালু নেই — ম্যানেজারকে বলুন</div>'}</div>`;return}
+  const body={stock_view:vStock,stock_count:()=>vPick('count'),receive:()=>vPick('receive'),attend:vAtt,slip:vSlip}[view]();
+  a.innerHTML=topBar(TOOLS[view][1])+`<div class="wrap">${body}</div>`;
+}
+/* ---- catalogue ---- */
+async function loadCat(){
+  try{const c=await dbGet('staffCat');if(c&&c.products){CAT=c;jset('st_cat',c);if(c.shop)LS.setItem('st_shop',c.shop);if(!document.activeElement||!document.activeElement.matches('input'))render()}}catch(e){}
+}
+const fnd=()=>{const q=Q.trim().toLowerCase();let L=(CAT&&CAT.products)||[];if(LOWONLY)L=L.filter(p=>p.s<=(p.m||5));if(q)L=L.filter(p=>p.n.toLowerCase().includes(q)||String(p.c).toLowerCase().includes(q)||(p.k||[]).some(x=>String(x).toLowerCase().includes(q)));return L.slice(0,60)};
+function srch(){return `<input class="inp" id="q" placeholder="নাম / কোড / বারকোড লিখে খুঁজুন" value="${esc(Q)}" oninput="Q=this.value;listRefresh()">`}
+function listRefresh(){const el=$('#lst');if(el)el.innerHTML=lstHtml()}
+function lstHtml(){
+  const L=fnd();if(!CAT)return '<div class="empty">ক্যাটালগ আসেনি — ইন্টারনেট দেখুন</div>';
+  return L.map(p=>`<div class="tot" ${view!=='stock_view'?`onclick="pick(${p.i})" style="cursor:pointer"`:''}><span>${esc(p.n)}<br><small style="color:var(--mut)">${esc(p.c)}</small></span><b class="${p.s<=(p.m||5)?'low':''}">${p.s}</b></div>`).join('')||'<div class="empty">কিছু পাওয়া যায়নি</div>';
+}
+function vStock(){
+  return `<div class="card">${srch()}<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${LOWONLY?'checked':''} onchange="LOWONLY=this.checked;listRefresh()"> শুধু কম স্টক</label><small style="color:var(--mut)">${CAT?'আপডেট: '+fdt(CAT.v):''}</small></div><div class="card" id="lst">${lstHtml()}</div>`;
+}
+/* ---- count / receive ---- */
+function pick(id){PICK=((CAT&&CAT.products)||[]).find(p=>p.i===id);render()}
+function vPick(kind){
+  const mine=REQ.filter(r=>r.k===kind).slice(0,15);
+  const f=PICK?`<div class="card"><b>${esc(PICK.n)}</b><br><small style="color:var(--mut)">${esc(PICK.c)} · সিস্টেমে স্টক: ${PICK.s}</small>
+   <label style="font-size:12px;color:var(--mut)">${kind==='count'?'আসলে কয়টা আছে (গুনে)':'কয়টা মাল এসেছে'}</label><input class="inp" id="qty" type="number" inputmode="decimal">
+   <label style="font-size:12px;color:var(--mut)">নোট (ঐচ্ছিক)</label><input class="inp" id="nt">
+   <div class="row"><button class="btn g" onclick="PICK=null;render()">বাতিল</button><button class="btn ok" onclick="sendReq('${kind}')">পাঠান</button></div></div>`
+   :`<div class="card">${srch()}</div><div class="card" id="lst">${lstHtml()}</div>`;
+  return f+`<div class="card"><b>আমার পাঠানো</b>${mine.map(r=>`<div class="tot"><span>${esc(r.n)}<br><small style="color:var(--mut)">${fdt(r.t)}</small></span><span>${r.qty} <span class="pill">${r.st==='ok'?'✅ গৃহীত':r.st==='no'?'❌ বাতিল':'⏳ অপেক্ষায়'}</span></span></div>`).join('')||'<div class="empty">কিছু পাঠাননি</div>'}</div>`;
+}
+async function sendReq(kind){
+  const q=parseFloat($('#qty').value);if(!(q>=0)||$('#qty').value==='')return toast('সংখ্যা দিন');
+  const rid=Date.now().toString(36)+Math.random().toString(36).slice(2,6),r={t:Date.now(),k:kind,pid:PICK.i,n:PICK.n,qty:q,sys:PICK.s,note:$('#nt').value.trim(),by:ME.name,st:'new'};
+  try{await dbPut('staffReq/'+ME.uid+'/'+rid,r);REQ.unshift(r);PICK=null;toast('✅ ম্যানেজারের কাছে গেছে');render()}catch(e){toast('❌ পাঠানো যায়নি — ইন্টারনেট/অনুমতি দেখুন')}
+}
+async function loadReq(){try{const o=await dbGet('staffReq/'+ME.uid)||{};REQ=Object.values(o).sort((a,b)=>b.t-a.t);if(!document.activeElement||!document.activeElement.matches('input'))render()}catch(e){}}
+/* ---- attendance ---- */
+async function loadAtt(){try{ATT=await dbGet('staffAtt/'+ME.uid+'/'+dkey())||{};render()}catch(e){ATT=ATT||{}}}
+function vAtt(){
+  const a=ATT||{};
+  return `<div class="card" style="text-align:center"><div style="font-size:13px;color:var(--mut)">${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+  <div class="tot"><span>চেক-ইন</span><b>${a.in?hm(a.in):'—'}</b></div><div class="tot"><span>চেক-আউট</span><b>${a.out?hm(a.out):'—'}</b></div></div>
+  ${!a.in?`<button class="btn ok" onclick="punch('in')">✅ চেক-ইন করুন</button>`:!a.out?`<button class="btn" onclick="punch('out')">🚪 চেক-আউট করুন</button>`:'<div class="empty">আজকের হাজিরা সম্পূর্ণ ✅</div>'}`;
+}
+async function punch(w){
+  const a=Object.assign({},ATT||{});a[w]=Date.now();
+  try{await dbPut('staffAtt/'+ME.uid+'/'+dkey(),a);ATT=a;toast('✅ '+hm(a[w]));render()}catch(e){toast('❌ হয়নি — ইন্টারনেট/অনুমতি দেখুন')}
+}
+/* ---- slips ---- */
+async function loadSlip(){try{SLIP=await dbGet('staffSlip/'+ME.uid)||[];render()}catch(e){SLIP=SLIP||[]}}
+function vSlip(){
+  const L=Array.isArray(SLIP)?SLIP:Object.values(SLIP||{});
+  return L.sort((a,b)=>a.ym<b.ym?1:-1).map(s=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(s.lab||s.ym)}</b><span class="pill">${s.paid?'✅ পরিশোধিত'+(s.pt?' · '+dkey(s.pt):''):'⏳ বাকি'}</span></div>
+  <div class="tot"><span>মোট বেতন</span><span>${s.cur} ${s.gross}</span></div><div class="tot"><span>অনুপস্থিত/দেরি কাটা</span><span>-${s.ded}</span></div><div class="tot"><span>বোনাস/ওভারটাইম</span><span>+${s.bon}</span></div><div class="tot"><span>অগ্রিম কাটা</span><span>-${s.adv}</span></div><div class="tot"><b>নিট বেতন</b><b>${s.cur} ${s.net}</b></div></div>`).join('')||'<div class="empty">কোনো স্লিপ নেই</div>';
+}
+/* ---- session ---- */
+async function login(){
+  const u=$('#lu').value.trim().toLowerCase(),p=$('#lp').value;if(!u||!p)return toast('কোড ও পাসওয়ার্ড দিন');
+  if(!CLOUD.apiKey)return toast('cloud.json নেই');
+  try{
+    const uid=await signIn(u,p),me=await dbGet('staffUsers/'+uid);
+    if(!me||me.active===false){AUTH.tok='';return toast('এই অ্যাকাউন্ট চালু নেই — ম্যানেজারকে বলুন')}
+    ME={uid,user:u,name:me.name,role:me.role||'',tools:me.tools||{}};jset('st_me',ME);view='home';render();loadCat();
+  }catch(e){toast(/INVALID|EMAIL_NOT_FOUND|PASSWORD/.test(e.message)?'❌ কোড বা পাসওয়ার্ড ভুল':'❌ '+e.message)}
+}
+function logout(){LS.removeItem('st_me');LS.removeItem('st_rt');AUTH.tok='';AUTH.rt='';ME=null;view='home';render()}
+async function refreshMe(){if(!ME)return;try{const me=await dbGet('staffUsers/'+ME.uid);if(!me||me.active===false)return logout();ME.name=me.name;ME.tools=me.tools||{};jset('st_me',ME);if(view==='home')render()}catch(e){}}
+render();if(ME){refreshMe();loadCat()}
+</script></body></html>
