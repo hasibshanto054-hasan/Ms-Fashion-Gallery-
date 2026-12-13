@@ -922,6 +922,7 @@ function docHtml(kind,id){
   const bcl=i=>i.code?`<br><span style="font-family:monospace;font-size:10px">${esc(i.code)}</span>`:'';
   const W=b=>`<div style="padding:12px;font-size:12px;color:#000;font-family:system-ui,sans-serif">${b}${qrBlock(docQrText(kind,id))}</div>`;
   if(kind==='sale'){const s=D.sales.find(x=>x.id===id);if(!s)return '';
+    if(s.src==='whole')return wsInvHtml(s);
     return W(docHead('ইনভয়েস / Sales Invoice',s.id,s.t)+`${s.cname?'ক্যাশিয়ার: '+esc(s.cname)+'<br>':''}কাস্টমার: <b>${esc(s.cust||'ওয়াক-ইন')}</b> ${esc(s.phone||'')}${s.cvat?'<br>VAT No / الرقم الضريبي: <b>'+esc(s.cvat)+'</b>':''}${s.ccr?' · CR No / السجل التجاري: <b>'+esc(s.ccr)+'</b>':''}${s.addr?'<br>ঠিকানা: '+esc(s.addr):''}`+docTbl(['#','পণ্য','পিস','দাম','মোট'],s.items.map((i,k)=>[k+1,esc(i.name)+bcl(i),i.qty,r2(i.price),r2(i.qty*i.price)]))+
     `<div style="text-align:right;margin-top:8px">${s.disc?'ডিসকাউন্ট: -'+s.disc+'<br>':''}${s.fee?'ডেলিভারি: '+s.fee+'<br>':''}ভ্যাট (অন্তর্ভুক্ত): ${s.vat||0}<br><b style="font-size:15px">সর্বমোট: ${tk(s.total)}</b><br>পেমেন্ট: ${esc(MLAB[s.method]||s.method)}</div>`+docSign())}
   if(kind==='purchase'){const p=D.purchases.find(x=>x.id===id);if(!p)return '';
@@ -1033,7 +1034,7 @@ async function pdfRender(html){
     const d=fr.contentDocument;d.open();
     d.write('<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#fff;color:#000;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;font-size:12px}table{border-collapse:collapse}h2,h3{margin:0}hr{border:0;border-top:1px solid #000;margin:8px 0}</style><body><div id="r" style="width:794px;box-sizing:border-box">'+html+'</div></body>');d.close();
     await new Promise(r=>setTimeout(r,250));
-    const W=794,S=2,PW=595.28,PHt=841.89,PH=1123,M=22,CH=PH-2*M,root=d.getElementById('r'),H=Math.ceil(root.getBoundingClientRect().height),ops=[],cand=[];
+    const W=794,S=2,PW=595.28,PHt=841.89,PH=1123,M=22,CH=PH-2*M,root=d.getElementById('r'),H=Math.ceil(root.getBoundingClientRect().height),ops=[],cand=[],forced=[];
     const col=c=>{const m=/rgba?\(([^)]+)\)/.exec(c);if(!m)return null;const v=m[1].split(',').map(Number);return v.length>3&&v[3]===0?null:c};
     const walk=n=>{
       if(n.nodeType===3){
@@ -1045,6 +1046,7 @@ async function pdfRender(html){
       const cs=getComputedStyle(n);if(cs.display==='none')return;
       const r=n.getBoundingClientRect();
       if(n.tagName==='TR'||n.parentNode===root)cand.push(r.bottom);
+      if(n.getAttribute&&n.getAttribute('data-pb'))forced.push(r.bottom);
       const bg=col(cs.backgroundColor);if(bg&&r.width>0&&r.height>0)ops.push({k:'r',x:r.left,y:r.top,w:r.width,h:r.height,c:bg});
       [['Top',0],['Bottom',1],['Left',2],['Right',3]].forEach(([s,i])=>{const w=parseFloat(cs['border'+s+'Width']);if(w>0&&cs['border'+s+'Style']!=='none'&&r.width>0){const c=col(cs['border'+s+'Color'])||'#000';
         if(i===0)ops.push({k:'r',x:r.left,y:r.top,w:r.width,h:w,c});else if(i===1)ops.push({k:'r',x:r.left,y:r.bottom-w,w:r.width,h:w,c});else if(i===2)ops.push({k:'r',x:r.left,y:r.top,w:w,h:r.height,c});else ops.push({k:'r',x:r.right-w,y:r.top,w:w,h:r.height,c})}});
@@ -1053,7 +1055,7 @@ async function pdfRender(html){
     root.childNodes.forEach(walk);
     cand.sort((a,b)=>a-b);
     const cuts=[0];let y0=0;
-    while(y0<H-1){const tg=y0+CH;if(tg>=H){cuts.push(H);break}
+    while(y0<H-1){const tg=y0+CH;const fb=forced.find(v=>v>y0+2&&v<=tg+1);if(fb){cuts.push(fb);y0=fb;continue}if(tg>=H){cuts.push(H);break}
       let e=tg;for(const c of cand)if(c<=tg&&c>y0+CH*0.5)e=c;
       cuts.push(e);y0=e}
     const pages=[];
@@ -3038,10 +3040,10 @@ const hin=(k,f,ph,ty,ex)=>`<input class="inp" ${ty?'type="'+ty+'"':''} placehold
 const hsel=(k,f,opts,def)=>{const cur=hh(k)[f]??def;return `<select onchange="hh('${k}').${f}=this.value">${opts.map(o=>{const v=Array.isArray(o)?o[0]:o,t=Array.isArray(o)?o[1]:o;return `<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(t)}</option>`}).join('')}</select>`};
 const LB={};const lb=k=>LB[k]=LB[k]||{lines:[]};
 const LBP={ws:p=>wsPrice(p,hv('ws','branch',MAIN())),xt:p=>p.cost,ia:p=>p.cost,dw:p=>p.cost,pc:p=>p.price,po:p=>p.cost,wr:p=>p.price};
-function lbAdd(k,q){const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');const o=lb(k),l=o.lines.find(x=>x.pid===p.id),u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1;if(l)l.qty+=f;else o.lines.push({pid:p.id,qty:f,price:LBP[k]?LBP[k](p):p.cost});render()}
+function lbAdd(k,q){const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');const o=lb(k),l=o.lines.find(x=>x.pid===p.id),u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1;if(l)l.qty+=f;else o.lines.push({pid:p.id,qty:f,price:LBP[k]?LBP[k](p):p.cost});render();setTimeout(()=>{const i=document.getElementById('lbin');if(i){i.value='';i.focus()}},60)}
 function lbView(k,o){
   o=o||{};const L=lb(k).lines;
-  return `<div class="card"><label style="margin-top:0">📷 বারকোড / নাম লিখে Enter চাপুন</label><datalist id="lbdl">${D.products.slice(0,600).map(p=>`<option value="${esc(p.code||p.name)}">${esc(p.name)}</option>`).join('')}</datalist><div class="row"><input class="inp" list="lbdl" placeholder="বারকোড বা নাম (কিছু অংশ লিখলেও হবে)" oninput="if(event.inputType==='insertReplacementText')lbAdd('${k}',this.value)" onkeydown="if(event.key==='Enter')lbAdd('${k}',this.value)"><button class="btn g" style="flex:0 0 60px" onclick="camScan(v=>lbAdd('${k}',v))">📷</button></div>
+  return `<div class="card"><label style="margin-top:0">📷 বারকোড / নাম লিখে Enter চাপুন</label><datalist id="lbdl">${D.products.slice(0,600).map(p=>`<option value="${esc(p.code||p.name)}">${esc(p.name)}</option>`).join('')}</datalist><div class="row"><input class="inp" id="lbin" list="lbdl" placeholder="বারকোড বা নাম (কিছু অংশ লিখলেও হবে)" oninput="if(event.inputType==='insertReplacementText')lbAdd('${k}',this.value)" onkeydown="if(event.key==='Enter')lbAdd('${k}',this.value)"><button class="btn g" style="flex:0 0 60px" onclick="camScan(v=>lbAdd('${k}',v))">📷</button></div>
   ${L.length?L.map((l,i)=>{const p=P(l.pid);return `<div class="ci"><div class="m"><b>${esc(p.name)}</b><br><small style="color:var(--mut)">${esc(p.code)} · স্টক ${bn(p.stock)}</small></div>${o.price?`<input class="inp" type="number" style="width:84px" value="${l.price}" onchange="lb('${k}').lines[${i}].price=+this.value||0;render()">`:''}<input class="inp" type="number" style="width:70px" value="${l.qty}" onchange="lb('${k}').lines[${i}].qty=+this.value||0;render()"><button class="ib" onclick="lb('${k}').lines.splice(${i},1);render()">🗑️</button></div>`}).join(''):'<div class="empty" style="padding:16px">লাইন খালি</div>'}</div>`;
 }
 const lbLines=k=>lb(k).lines.filter(l=>l.qty>0);
@@ -3816,6 +3818,61 @@ function bankAdd(){
   D.accounts.push({code:String(c),name:n,type:'asset'});lstOf('bank').push({n,no:inpv('bk_a'),iban:inpv('bk_i'),acc:String(c)});sv();render();toast('✅ ব্যাংক যোগ হয়েছে');
 }
 /* Cheques */
+/* ---- Arabic amount in words (tafqeet) ---- */
+function arWords(n){
+  const U=['','واحد','اثنان','ثلاثة','أربعة','خمسة','ستة','سبعة','ثمانية','تسعة','عشرة','أحد عشر','اثنا عشر','ثلاثة عشر','أربعة عشر','خمسة عشر','ستة عشر','سبعة عشر','ثمانية عشر','تسعة عشر'];
+  const T=['','','عشرون','ثلاثون','أربعون','خمسون','ستون','سبعون','ثمانون','تسعون'];
+  const Hh=['','مائة','مائتان','ثلاثمائة','أربعمائة','خمسمائة','ستمائة','سبعمائة','ثمانمائة','تسعمائة'];
+  const g3=x=>{const p=[],h=Math.floor(x/100),r=x%100;if(h)p.push(Hh[h]);
+    if(r){if(r<20)p.push(U[r]);else{const o=r%10,t=Math.floor(r/10);p.push(o?U[o]+' و'+T[t]:T[t])}}return p.join(' و')};
+  n=Math.floor(n);if(!n)return 'صفر';
+  const sc=[[1e9,'مليار','ملياران','مليارات'],[1e6,'مليون','مليونان','ملايين'],[1e3,'ألف','ألفان','آلاف']];
+  const parts=[];
+  sc.forEach(([v,s1,s2,sp])=>{const q=Math.floor(n/v);if(q){n-=q*v;
+    if(q===1)parts.push(s1);else if(q===2)parts.push(s2);else if(q<=10)parts.push(g3(q)+' '+sp);else parts.push(g3(q)+' '+s1)}});
+  if(n)parts.push(g3(n));
+  return parts.join(' و');
+}
+function arMoney(a,cur){
+  a=r2(a);const i=Math.floor(a),f=Math.round((a-i)*100);
+  const cn=cur==='SAR'?['ريال','هللة']:['تاكا','بيسة'];
+  return 'فقط '+arWords(i)+' '+cn[0]+(f?' و'+arWords(f)+' '+cn[1]:'')+' لا غير';
+}
+/* ---- Wholesale tax invoice (A4, 20 items per page) ---- */
+function wsInvHtml(s){
+  const S=saCfg(),cur=(D.set&&D.set.wsCur)||'SAR',vatNo=S.vat||D.set.vat||'',nm=S.name||D.set.shop||'',nmAr=S.nameAr||'',addr=S.addr||D.set.addr||'',cr=S.cr||'';
+  const L=(e,a)=>`<span>${e}</span> / <span dir="rtl" style="color:#333">${a}</span>`;
+  const f2=x=>r2(x).toFixed(2),rate=(s.items[0]&&s.items[0].rate)||+S.rate||15;
+  const PER=20,pages=[];for(let i=0;i<s.items.length;i+=PER)pages.push(s.items.slice(i,i+PER));if(!pages.length)pages.push([]);
+  const th='style="background:#eee;border:1px solid #444;padding:3px 4px;font-size:10.5px;text-align:center"',td='style="border:1px solid #444;padding:3px 4px;font-size:11px"';
+  const pm=({cash:'Cash / نقدي',card:'Card / شبكة',due:'Credit / آجل',bkash:'bKash',nagad:'Nagad'})[s.method]||esc(s.method||'');
+  const iso=new Date(s.t).toISOString().replace(/\.\d+Z$/,'Z');
+  const dt=new Date(s.t),p2=n=>String(n).padStart(2,'0'),dts=p2(dt.getDate())+'-'+p2(dt.getMonth()+1)+'-'+dt.getFullYear()+' '+p2(dt.getHours())+':'+p2(dt.getMinutes());
+  const head=(pg)=>`<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:6px">
+    <div style="max-width:48%"><div style="font-size:17px;font-weight:700">${esc(nm)}</div><div style="font-size:10.5px">${esc(addr)}</div>${cr?'<div style="font-size:10.5px">C.R '+esc(cr)+'</div>':''}</div>
+    <div dir="rtl" style="max-width:48%;text-align:right"><div style="font-size:17px;font-weight:700">${esc(nmAr)}</div><div style="font-size:10.5px">${esc(S.addrAr||'')}</div>${cr?'<div style="font-size:10.5px">س.ت '+esc(cr)+'</div>':''}</div></div>
+    <div style="text-align:center;font-size:15px;font-weight:700;margin:6px 0;border-bottom:1px solid #444;padding-bottom:4px">TAX INVOICE / فاتورة ضريبية ${s.method==='due'?'(Credit / آجلة)':'(Cash / نقدية)'}</div>
+    <table style="width:100%;font-size:11px;margin-bottom:6px"><tr>
+      <td style="width:52%;vertical-align:top;padding:1px 0"><b>${L('Customer Name','الاسم')}</b>: ${esc(s.cust||'')}<br><b>${L('Cust. VAT #','الرقم الضريبي')}</b>: ${esc(s.cvat||'')}<br><b>${L('Address','العنوان')}</b>: ${esc(s.addr||'')}<br><b>${L('Phone','رقم الهاتف')}</b>: ${esc(s.phone||'')}</td>
+      <td style="width:48%;vertical-align:top;padding:1px 0"><b>${L('Invoice No.','رقم الفاتورة')}</b>: ${esc(s.id)}<br><b>${L('Date','التاريخ')}</b>: ${dts}<br><b>${L('Payment Mode','طريقة الدفع')}</b>: ${pm}<br><b>${L('Company VAT #','الرقم الضريبي')}</b>: ${esc(vatNo)}${s.ccr?'<br><b>'+L('Cust. CR #','سجل العميل')+'</b>: '+esc(s.ccr):''}</td></tr></table>
+    <div style="text-align:right;font-size:10px;margin-bottom:2px"><span dir="ltr">Page ${pg} / ${pages.length}</span></div>`;
+  const tbl=(its,start)=>`<table style="width:100%;border-collapse:collapse"><tr><th ${th} style="width:26px">Sr.<br>م</th><th ${th}>Code<br>الرمز</th><th ${th}>Item Description<br>البيان</th><th ${th}>Qty<br>الكمية</th><th ${th}>Price<br>السعر</th><th ${th}>Amount<br>المبلغ</th><th ${th}>VAT<br>الضريبة</th><th ${th}>Net Amt.<br>الصافي</th></tr>${its.map((i,k)=>`<tr><td ${td} align="center">${start+k+1}</td><td ${td}>${esc(i.code||'')}</td><td ${td}>${esc(i.name)}</td><td ${td} align="center">${i.qty}</td><td ${td} align="right">${f2(i.price)}</td><td ${td} align="right">${f2(i.lt)}</td><td ${td} align="right">${f2(i.vat||0)}</td><td ${td} align="right">${f2(i.net!==undefined?i.net:i.lt)}</td></tr>`).join('')}</table>`;
+  const tot=`<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px"><div style="width:45%;font-size:10.5px">
+      <div dir="rtl" style="font-size:12px;font-weight:700;text-align:right;margin-bottom:6px">${arMoney(s.total,cur)}</div>
+      <div style="text-align:center;margin-top:6px">${vatNo?saQrHtml(zatcaTLV(nmAr||nm,vatNo,iso,f2(s.total),f2(s.vat||0)),3):''}</div></div>
+    <div style="width:52%;font-size:11.5px">
+      <div style="display:flex;justify-content:space-between;border:1px solid #444;border-bottom:0;padding:3px 6px"><span>${L('Total','الإجمالي')}</span><b>${f2(s.sub)}</b></div>
+      <div style="display:flex;justify-content:space-between;border:1px solid #444;border-bottom:0;padding:3px 6px"><span>${L('Discount','الخصم')}</span><b>${f2(s.disc||0)}</b></div>
+      ${s.fee?`<div style="display:flex;justify-content:space-between;border:1px solid #444;border-bottom:0;padding:3px 6px"><span>${L('Delivery','التوصيل')}</span><b>${f2(s.fee)}</b></div>`:''}
+      <div style="display:flex;justify-content:space-between;border:1px solid #444;border-bottom:0;padding:3px 6px"><span>${L('Net (excl. VAT)','الصافي')}</span><b>${f2(s.net)}</b></div>
+      <div style="display:flex;justify-content:space-between;border:1px solid #444;border-bottom:0;padding:3px 6px"><span>${L('VAT '+rate+'%','ضريبة القيمة المضافة')}</span><b>${f2(s.vat||0)}</b></div>
+      <div style="display:flex;justify-content:space-between;border:1px solid #444;padding:4px 6px;font-size:13px;background:#eee"><span>${L('Total incl. VAT','الإجمالي شامل الضريبة')}</span><b>${cur} ${f2(s.total)}</b></div></div></div>
+    <div style="display:flex;justify-content:space-between;margin-top:34px;font-size:11px"><span style="border-top:1px solid #000;padding-top:3px;width:30%;text-align:center">${L('Prepared by','المسؤول')}</span><span style="border-top:1px solid #000;padding-top:3px;width:30%;text-align:center">${L('Receiver','المستلم')}</span></div>`;
+  return `<div dir="ltr" style="font-family:system-ui,sans-serif;color:#000;padding:10px 12px">`+pages.map((its,pi)=>{
+    const last=pi===pages.length-1;
+    return `<div ${last?'':'data-pb="1"'} style="padding-bottom:8px">${head(pi+1)}${tbl(its,pi*PER)}${last?tot:''}</div>`}).join('')+`</div>`;
+}
+
 function numWords(n){
   const o=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],t=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
   const h=x=>x<20?o[x]:x<100?t[Math.floor(x/10)]+(x%10?' '+o[x%10]:''):o[Math.floor(x/100)]+' Hundred'+(x%100?' '+h(x%100):'');
