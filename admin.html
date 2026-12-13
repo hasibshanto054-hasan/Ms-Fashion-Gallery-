@@ -3845,7 +3845,7 @@ function arMoney(a,cur){
 }
 /* ---- Wholesale tax invoice (A4, 20 items per page) ---- */
 function wsInvHtml(s){
-  const S=saCfg(),cur=(D.set&&D.set.wsCur)||'SAR',vatNo=S.vat||D.set.vat||'',nm=S.name||D.set.shop||'',nmAr=S.nameAr||'',addr=S.addr||D.set.addr||'',cr=S.cr||'';
+  const S=saCfg(),cur=(D.set&&D.set.wsCur)||'SAR',vatNo=D.set.vat||S.vat||'',nm=S.name||D.set.shop||'',nmAr=S.nameAr||'',addr=S.addr||D.set.addr||'',cr=S.cr||'';
   const L=(e,a)=>`<span>${e}</span> / <span dir="rtl" style="color:#333">${a}</span>`;
   const f2=x=>r2(x).toFixed(2),rate=(s.items[0]&&s.items[0].rate)||+S.rate||15;
   const PER=20,pages=[];for(let i=0;i<s.items.length;i+=PER)pages.push(s.items.slice(i,i+PER));if(!pages.length)pages.push([]);
@@ -3854,8 +3854,8 @@ function wsInvHtml(s){
   const iso=new Date(s.t).toISOString().replace(/\.\d+Z$/,'Z');
   const dt=new Date(s.t),p2=n=>String(n).padStart(2,'0'),dts=p2(dt.getDate())+'-'+p2(dt.getMonth()+1)+'-'+dt.getFullYear()+' '+p2(dt.getHours())+':'+p2(dt.getMinutes());
   const head=(pg)=>`<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:6px">
-    <div style="max-width:48%"><div style="font-size:17px;font-weight:700">${esc(nm)}</div><div style="font-size:10.5px">${esc(addr)}</div>${cr?'<div style="font-size:10.5px">C.R '+esc(cr)+'</div>':''}</div>
-    <div dir="rtl" style="max-width:48%;text-align:right"><div style="font-size:17px;font-weight:700">${esc(nmAr)}</div><div style="font-size:10.5px">${esc(S.addrAr||'')}</div>${cr?'<div style="font-size:10.5px">س.ت '+esc(cr)+'</div>':''}</div></div>
+    <div style="max-width:48%"><div style="font-size:17px;font-weight:700">${esc(nm)}</div><div style="font-size:10.5px">${esc(addr)}</div>${vatNo?'<div style="font-size:11px;font-weight:700">VAT No: '+esc(vatNo)+'</div>':''}${cr?'<div style="font-size:10.5px">C.R '+esc(cr)+'</div>':''}</div>
+    <div dir="rtl" style="max-width:48%;text-align:right"><div style="font-size:17px;font-weight:700">${esc(nmAr)}</div><div style="font-size:10.5px">${esc(S.addrAr||'')}</div>${vatNo?'<div style="font-size:11px;font-weight:700">الرقم الضريبي: '+esc(vatNo)+'</div>':''}${cr?'<div style="font-size:10.5px">س.ت '+esc(cr)+'</div>':''}</div></div>
     <div style="text-align:center;font-size:15px;font-weight:700;margin:6px 0;border-bottom:1px solid #444;padding-bottom:4px">TAX INVOICE / فاتورة ضريبية ${s.method==='due'?'(Credit / آجلة)':'(Cash / نقدية)'}</div>
     <table style="width:100%;font-size:11px;margin-bottom:6px;table-layout:fixed"><tr>
       <td style="width:50%;vertical-align:top;padding:0 6px 0 0"><table style="width:100%;table-layout:fixed;font-size:11px">${[[L('Customer Name','الاسم'),esc(s.cust||'')],[L('Cust. VAT #','الرقم الضريبي'),esc(s.cvat||'')],[L('Address','العنوان'),esc(s.addr||'')],[L('Phone','رقم الهاتف'),esc(s.phone||'')]].map(r=>`<tr><td style="width:42%;vertical-align:top;font-weight:700;padding:1px 0">${r[0]}</td><td style="vertical-align:top;padding:1px 0;word-break:break-word">${r[1]}</td></tr>`).join('')}</table></td>
