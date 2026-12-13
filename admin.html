@@ -3180,6 +3180,46 @@ function vWS(){
   <button class="btn ok" style="margin-top:8px" onclick="wsSave()">✓ বিক্রি সম্পন্ন করুন</button><button class="btn g" style="margin-top:8px" onclick="LB.ws={lines:[]};H.ws={};render()">নতুন করে শুরু</button></div>
   <div class="card"><b>সাম্প্রতিক পাইকারি বিল</b>${T(['বিল','কাস্টমার','মোট',''],rec.map(s=>[s.id+lockI(s),esc(s.cust),tk(s.total),`<button class="ib" onclick="receipt('${s.id}')">🖨️</button>`+docBtns('sale',s.id)]))}</div>`;
 }
+
+/* ---- 🔍 search picker (F9) for company / customer / product fields ---- */
+function coItems(l){
+  if(l==='suplist')return D.suppliers.map(x=>({v:x.name,a:x.name,b:[supCode(x),x.phone,x.vat&&('VAT '+x.vat)].filter(Boolean).join(' · ')}));
+  if(l==='wcl')return wcAll().map(x=>({v:x.name,a:x.name,b:[x.phone,x.vat&&('VAT '+x.vat),x.cr&&('CR '+x.cr)].filter(Boolean).join(' · ')}));
+  if(l==='lbdl')return D.products.map(x=>({v:x.code||x.name,a:x.name,b:[x.code,'Stock '+(typeof stockOf==='function'?stockOf(x.id):(x.stock??''))].filter(Boolean).join(' · ')}));
+  return [];
+}
+function coSearch(l,inp){
+  const old=document.getElementById('cosr');if(old)old.remove();
+  const items=coItems(l),o=document.createElement('div');o.id='cosr';o.setAttribute('data-nt','1');
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:flex-start;justify-content:center;padding:12px';
+  o.innerHTML='<div style="background:#fff;color:#111;border-radius:14px;width:100%;max-width:480px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden"><div style="padding:10px;border-bottom:1px solid #ddd;display:flex;gap:6px"><input id="cosq" placeholder="🔍 Search name / code / mobile / VAT" style="flex:1;padding:10px;border:2px solid #6d28d9;border-radius:10px;font-size:16px;color:#111;background:#fff"><button id="cox" style="padding:0 14px;border:0;border-radius:10px;background:#eee;color:#111;font-size:16px">✕</button></div><div id="coli" style="overflow:auto;flex:1"></div></div>';
+  document.body.appendChild(o);
+  const q=o.querySelector('#cosq'),li=o.querySelector('#coli');
+  function draw(){
+    const t=q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const r=items.filter(x=>t.every(w=>(x.a+' '+x.b+' '+x.v).toLowerCase().includes(w))).slice(0,80);
+    li.innerHTML=r.length?r.map((x,i)=>`<div data-i="${i}" style="padding:10px 12px;border-bottom:1px solid #eee"><b>${esc(x.a)}</b><div style="font-size:12px;color:#666">${esc(x.b)}</div></div>`).join(''):'<div style="padding:16px;color:#888">No result</div>';
+    li._r=r;
+  }
+  q.oninput=draw;draw();setTimeout(()=>q.focus(),50);
+  function pick(x){o.remove();inp.value=x.v;inp.dispatchEvent(new Event('change',{bubbles:true}));if(l==='lbdl')inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))}
+  li.onclick=e=>{const d=e.target.closest('[data-i]');if(d)pick(li._r[+d.dataset.i])};
+  q.onkeydown=e=>{if(e.key==='Enter'&&li._r&&li._r[0])pick(li._r[0]);if(e.key==='Escape')o.remove()};
+  o.querySelector('#cox').onclick=()=>o.remove();
+  o.onclick=e=>{if(e.target===o)o.remove()};
+}
+const CO_L={suplist:1,wcl:1,lbdl:1};
+function coAttach(){
+  document.querySelectorAll('input[list]').forEach(i=>{
+    const l=i.getAttribute('list');if(!CO_L[l]||i.dataset.co)return;i.dataset.co=1;
+    const b=document.createElement('button');b.type='button';b.textContent='🔍';b.title='Search (F9)';
+    b.style.cssText='flex:0 0 auto;padding:6px 10px;margin:0 0 0 4px;border:1px solid #888;border-radius:8px;background:#eee;color:#000;font-size:16px';
+    b.onclick=()=>coSearch(l,i);i.insertAdjacentElement('afterend',b);
+  });
+}
+document.addEventListener('keydown',e=>{if(e.key==='F9'){const i=document.activeElement;const l=i&&i.getAttribute&&i.getAttribute('list');if(l&&CO_L[l]){e.preventDefault();coSearch(l,i)}}});
+{let t=0;new MutationObserver(()=>{if(!t)t=setTimeout(()=>{t=0;coAttach()},60)}).observe(document.documentElement,{childList:true,subtree:true});}
+
 function wcAll(){
   const L=(D.wcust||[]).slice(),seen=new Set(L.map(x=>x.name));
   D.sales.forEach(x=>{if(x.src==='whole'&&x.cust&&!seen.has(x.cust)){seen.add(x.cust);L.push({name:x.cust,phone:x.phone||'',vat:x.cvat||'',cr:x.ccr||'',addr:x.addr||''})}});
