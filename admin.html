@@ -1859,7 +1859,7 @@ function receipt(id){
   ${s.disc?`<div class="r"><span>ডিসকাউন্ট</span><span>-${bn(s.disc)}</span></div>`:''}${s.fee?`<div class="r"><span>ডেলিভারি</span><span>${bn(s.fee)}</span></div>`:''}
   ${s.vat?`<div class="r"><span>ভ্যাট (মূল্যে অন্তর্ভুক্ত)</span><span>${bn(s.vat)}</span></div>`:''}<div class="r"><b>মোট</b><b>${tk(s.total)}</b></div><div class="r"><span>পেমেন্ট</span><span>${esc(s.method)}</span></div><hr><div style="text-align:center">ধন্যবাদ! আবার আসবেন 😊<br><small>বিক্রিত পণ্য ৩ দিনের মধ্যে রশিদসহ ফেরতযোগ্য</small></div></div>`;
   window._rc=h;
-  $('#modal').innerHTML=`<div class="mask" onclick="if(event.target===this)closeM()"><div class="sheet"><div style="background:#fff;border-radius:10px;padding:6px">${h}</div><div class="row" style="margin-top:10px"><button class="btn" onclick="printArea(window._rc)">🧾 রশিদ</button><button class="btn" onclick="docPrint('sale','${s.id}')">📄 A4 ইনভয়েস PDF</button><button class="btn g" onclick="closeM()">বন্ধ করুন</button></div></div></div>`;
+  $('#modal').innerHTML=`<div class="mask" onclick="if(event.target===this)closeM()"><div class="sheet"><div style="background:#fff;border-radius:10px;padding:6px">${h}</div><div class="row" style="margin-top:10px"><button class="btn" onclick="printArea(window._rc)">🧾 রশিদ</button><button class="btn" onclick="docPrint('sale','${s.id}')">📄 A4 ইনভয়েস PDF</button>${(s.src==='whole'||s.src==='pos')?`<button class="btn" onclick="docEdit('sale','${s.id}')">✏️ Edit</button>`:''}<button class="btn g" onclick="closeM()">বন্ধ করুন</button></div></div></div>`;
 }
 
 /* ----- camera barcode scan ----- */
