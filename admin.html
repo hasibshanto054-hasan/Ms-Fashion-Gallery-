@@ -3183,7 +3183,7 @@ function vWS(){
   <div class="row"><div><label>ভ্যাট নম্বর (VAT No)</label>${hin('ws','vat','VAT No')}</div><div><label>বাণিজ্যিক রেজি. নম্বর (CR / تجاري)</label>${hin('ws','cr','CR No')}</div></div>
   <label>ঠিকানা</label>${hin('ws','addr','ঠিকানা')}
   <div class="row"><div><label>সেলস রেপ</label>${hsel('ws','rep',[['','— নেই —'],...D.st.reps.filter(r=>r.type==='rep').map(r=>[r.name,r.name])],'')}</div><div><label>ব্রাঞ্চ</label>${hsel('ws','branch',brs(),MAIN())}</div></div></div>`+lbView('ws',{price:true})+
-  `<div class="card"><div class="row"><div><label style="margin-top:0">ডিসকাউন্ট ৳</label>${hin('ws','disc','0','number')}</div><div><label style="margin-top:0">পেমেন্ট</label>${hsel('ws','method',PAYM,'cash')}</div></div><div class="tot b"><span>মোট</span><span>${tk(tot-d)}</span></div>
+  `<div class="card"><div class="row"><div><label style="margin-top:0">ডিসকাউন্ট ৳</label><input class="inp" type="number" step="any" placeholder="0" value="${esc(hh('ws').disc??'')}" oninput="wsDisc(this.value)"></div><div><label style="margin-top:0">পেমেন্ট</label>${hsel('ws','method',PAYM,'cash')}</div></div><div class="tot b"><span>মোট</span><span id="wsTot">${tk2(tot-d)}</span></div>
   <button class="btn ok" style="margin-top:8px" onclick="wsSave()">✓ বিক্রি সম্পন্ন করুন</button><button class="btn g" style="margin-top:8px" onclick="LB.ws={lines:[]};H.ws={};render()">নতুন করে শুরু</button></div>
   <div class="card"><b>সাম্প্রতিক পাইকারি বিল</b>${T(['বিল','কাস্টমার','মোট',''],rec.map(s=>[s.id+lockI(s),esc(s.cust),tk(s.total),`<button class="ib" onclick="receipt('${s.id}')">🖨️</button>`+docBtns('sale',s.id)]))}</div>`;
 }
@@ -3254,6 +3254,11 @@ function wsPick(v){
   if(!c&&lv){const m=L.filter(x=>x.name.toLowerCase().includes(lv));if(m.length===1)c=m[0]}
   if(c){h.cust=c.name;h.phone=c.phone||'';h.vat=c.vat||'';h.cr=c.cr||'';h.addr=c.addr||'';toast('✅ '+c.name)}else h.cust=v;
   render();
+}
+const tk2=x=>'৳'+bn(r2(x).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}));
+function wsDisc(v){
+  hh('ws').disc=v;const L=lb('ws').lines,tot=r2(sum(L,l=>l.qty*l.price)),d=Math.min(+v||0,tot),e=document.getElementById('wsTot');
+  if(e)e.innerHTML=tk2(tot-d);
 }
 function wsUnit(i,v){
   const l=lb('ws').lines[i],[f,n]=String(v).split('|'),p=P(l.pid),br=hv('ws','branch',MAIN());
