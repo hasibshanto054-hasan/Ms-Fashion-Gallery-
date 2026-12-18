@@ -3045,11 +3045,18 @@ const hin=(k,f,ph,ty,ex)=>`<input class="inp" ${ty?'type="'+ty+'"':''} placehold
 const hsel=(k,f,opts,def)=>{const cur=hh(k)[f]??def;return `<select onchange="hh('${k}').${f}=this.value">${opts.map(o=>{const v=Array.isArray(o)?o[0]:o,t=Array.isArray(o)?o[1]:o;return `<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(t)}</option>`}).join('')}</select>`};
 const LB={};const lb=k=>LB[k]=LB[k]||{lines:[]};
 const LBP={ws:p=>wsPrice(p,hv('ws','branch',MAIN())),xt:p=>p.cost,ia:p=>p.cost,dw:p=>p.cost,pc:p=>p.price,po:p=>p.cost,wr:p=>p.price};
-function lbAdd(k,q){const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');const o=lb(k),l=o.lines.find(x=>x.pid===p.id),u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1;if(l)l.qty+=f;else o.lines.push({pid:p.id,qty:f,price:LBP[k]?LBP[k](p):p.cost});render();setTimeout(()=>{const i=document.getElementById('lbin');if(i){i.value='';i.focus()}},60)}
+function lbAdd(k,q){const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');
+  if(k==='ws'){
+    const u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1,un=u?(u.n||'Unit'):'Pcs',o=lb(k),br=hv('ws','branch',MAIN());
+    const l=o.lines.find(x=>x.pid===p.id&&(+x.f||1)===f&&(x.un||'Pcs')===un);
+    if(l)l.qty+=1;else o.lines.push({pid:p.id,qty:1,f,un,price:r2(wsPrice(p,br)*f)});
+    render();setTimeout(()=>{const i=document.getElementById('lbin');if(i){i.value='';i.focus()}},60);return;
+  }
+  const o=lb(k),l=o.lines.find(x=>x.pid===p.id),u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1;if(l)l.qty+=f;else o.lines.push({pid:p.id,qty:f,price:LBP[k]?LBP[k](p):p.cost});render();setTimeout(()=>{const i=document.getElementById('lbin');if(i){i.value='';i.focus()}},60)}
 function lbView(k,o){
   o=o||{};const L=lb(k).lines;
   return `<div class="card"><label style="margin-top:0">📷 বারকোড / নাম লিখে Enter চাপুন</label><datalist id="lbdl">${D.products.slice(0,600).map(p=>`<option value="${esc(p.code||p.name)}">${esc(p.name)}</option>`).join('')}</datalist><div class="row"><input class="inp" id="lbin" list="lbdl" placeholder="বারকোড বা নাম (কিছু অংশ লিখলেও হবে)" oninput="if(event.inputType==='insertReplacementText')lbAdd('${k}',this.value)" onkeydown="if(event.key==='Enter')lbAdd('${k}',this.value)"><button class="btn g" style="flex:0 0 60px" onclick="camScan(v=>lbAdd('${k}',v))">📷</button></div>
-  ${L.length?L.map((l,i)=>{const p=P(l.pid);return `<div class="ci"><div class="m"><b>${esc(p.name)}</b><br><small style="color:var(--mut)">${esc(p.code)} · স্টক ${bn(p.stock)}</small></div>${o.price?`<input class="inp" type="number" style="width:84px" value="${l.price}" onchange="lb('${k}').lines[${i}].price=+this.value||0;render()">`:''}<input class="inp" type="number" style="width:70px" value="${l.qty}" onchange="lb('${k}').lines[${i}].qty=+this.value||0;render()"><button class="ib" onclick="lb('${k}').lines.splice(${i},1);render()">🗑️</button></div>`}).join(''):'<div class="empty" style="padding:16px">লাইন খালি</div>'}</div>`;
+  ${L.length?L.map((l,i)=>{const p=P(l.pid);const f=+l.f||1,us=k==='ws'?[{n:'Pcs',f:1}].concat((p.units||[]).filter(u=>+u.f>1).map(u=>({n:u.n,f:+u.f}))):[];return `<div class="ci"><div class="m"><b>${esc(p.name)}</b><br><small style="color:var(--mut)">${esc(p.code)} · স্টক ${bn(p.stock)}${k==='ws'&&f>1?' · = '+(l.qty*f)+' pcs':''}</small>${k==='ws'?`<br><select style="padding:3px;margin-top:3px" onchange="wsUnit(${i},this.value)">${us.map(u=>`<option value="${u.f}|${esc(u.n)}" ${u.f===f?'selected':''}>${esc(u.n)}${u.f>1?' ×'+u.f:''}</option>`).join('')}</select>`:''}</div>${o.price?`<input class="inp" type="number" style="width:84px" value="${l.price}" onchange="lb('${k}').lines[${i}].price=+this.value||0;render()">`:''}<input class="inp" type="number" style="width:70px" value="${l.qty}" onchange="lb('${k}').lines[${i}].qty=+this.value||0;render()"><button class="ib" onclick="lb('${k}').lines.splice(${i},1);render()">🗑️</button></div>`}).join(''):'<div class="empty" style="padding:16px">লাইন খালি</div>'}</div>`;
 }
 const lbLines=k=>lb(k).lines.filter(l=>l.qty>0);
 const T=(cols,rows,empty)=>`<div class="tbl"><table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" style="color:var(--mut)">${empty||'কিছু নেই'}</td></tr>`}</table></div>`;
@@ -3185,7 +3192,7 @@ function vWS(){
 function coItems(l){
   if(l==='suplist')return D.suppliers.map(x=>({v:x.name,a:x.name,b:[supCode(x),x.phone,x.vat&&('VAT '+x.vat)].filter(Boolean).join(' · ')}));
   if(l==='wcl')return wcAll().map(x=>({v:x.name,a:x.name,b:[x.phone,x.vat&&('VAT '+x.vat),x.cr&&('CR '+x.cr)].filter(Boolean).join(' · ')}));
-  if(l==='lbdl')return D.products.map(x=>({v:x.code||x.name,a:x.name,b:[x.code,'Stock '+(typeof stockOf==='function'?stockOf(x.id):(x.stock??''))].filter(Boolean).join(' · ')}));
+  if(l==='lbdl'){const r=[];D.products.forEach(x=>{r.push({v:x.code||x.name,a:x.name,b:[x.code,'Pcs','Stock '+(x.stock??'')].filter(Boolean).join(' · ')});(x.units||[]).filter(u=>u.bc&&+u.f>1).forEach(u=>r.push({v:u.bc,a:x.name+' — '+(u.n||'Unit')+' ×'+u.f,b:[u.bc,'Stock '+(x.stock??'')].join(' · ')}))});return r}
   return [];
 }
 function coSearch(l,inp){
@@ -3248,12 +3255,17 @@ function wsPick(v){
   if(c){h.cust=c.name;h.phone=c.phone||'';h.vat=c.vat||'';h.cr=c.cr||'';h.addr=c.addr||'';toast('✅ '+c.name)}else h.cust=v;
   render();
 }
+function wsUnit(i,v){
+  const l=lb('ws').lines[i],[f,n]=String(v).split('|'),p=P(l.pid),br=hv('ws','branch',MAIN());
+  l.f=+f||1;l.un=n||'Pcs';l.price=r2(wsPrice(p,br)*l.f);render();
+}
 function wsSave(){
   if(!chkPer())return;const L=lbLines('ws'),h=hh('ws'),br=hv('ws','branch',MAIN()),m=hv('ws','method','cash');
   if(!String(h.cust||'').trim())return toast('কাস্টমারের নাম দিন');if(!L.length)return toast('লাইন খালি');
-  for(const l of L)if(l.qty>atB(P(l.pid),br))return toast('স্টক কম: '+P(l.pid).name+' ('+br+')');
+  for(const l of L)if(l.qty*(+l.f||1)>atB(P(l.pid),br))return toast('স্টক কম: '+P(l.pid).name+' ('+br+')');
   const id=stNo('ws','W');
-  const s=buildSale(L.map(l=>({pid:l.pid,qty:l.qty,price:l.price})),+h.disc||0,0,m,{id,t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
+  const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
+  s.items.forEach((it,ix)=>{const l=L[ix],f=+l.f||1;it.f=f;it.un=l.un||'Pcs';it.uq=l.qty;it.up=r2(l.price)});
   s.paidAmt=m==='due'?0:s.total;
   s.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','পাইকারি #'+id,i.cost);bqAdj(P(i.pid),br,-i.qty)});
   postSale(s,{cc:br});D.sales.unshift(s);
@@ -3901,7 +3913,7 @@ function wsInvHtml(s){
       <td style="width:50%;vertical-align:top;padding:0 6px 0 0"><table style="width:100%;table-layout:fixed;font-size:11px">${[[L('Customer Name','الاسم'),esc(s.cust||'')],[L('Cust. VAT #','الرقم الضريبي'),esc(s.cvat||'')],[L('Address','العنوان'),esc(s.addr||'')],[L('Phone','رقم الهاتف'),esc(s.phone||'')]].map(r=>`<tr><td style="width:42%;vertical-align:top;font-weight:700;padding:1px 0">${r[0]}</td><td style="vertical-align:top;padding:1px 0;word-break:break-word">${r[1]}</td></tr>`).join('')}</table></td>
       <td style="width:50%;vertical-align:top;padding:0 0 0 6px"><table style="width:100%;table-layout:fixed;font-size:11px">${[[L('Invoice No.','رقم الفاتورة'),esc(s.id)],[L('Date','التاريخ'),dts],[L('Payment Mode','طريقة الدفع'),pm],[L('Company VAT #','الرقم الضريبي'),esc(vatNo)]].concat(s.ccr?[[L('Cust. CR #','سجل العميل'),esc(s.ccr)]]:[]).map(r=>`<tr><td style="width:46%;vertical-align:top;font-weight:700;padding:1px 0">${r[0]}</td><td style="vertical-align:top;padding:1px 0;word-break:break-word">${r[1]}</td></tr>`).join('')}</table></td></tr></table>
     <div style="text-align:right;font-size:10px;margin-bottom:2px"><span dir="ltr">Page ${pg} / ${pages.length}</span></div>`;
-  const tbl=(its,start)=>`<table style="width:100%;border-collapse:collapse"><tr><th ${th} style="width:26px">Sr.<br>م</th><th ${th}>Code<br>الرمز</th><th ${th}>Item Description<br>البيان</th><th ${th}>Qty<br>الكمية</th><th ${th}>Price<br>السعر</th><th ${th}>Amount<br>المبلغ</th><th ${th}>VAT<br>الضريبة</th><th ${th}>Net Amt.<br>الصافي</th></tr>${its.map((i,k)=>`<tr><td ${td} align="center">${start+k+1}</td><td ${td}>${esc(i.code||'')}</td><td ${td}>${esc(i.name)}</td><td ${td} align="center">${i.qty}</td><td ${td} align="right">${f2(i.price)}</td><td ${td} align="right">${f2(i.lt)}</td><td ${td} align="right">${f2(i.vat||0)}</td><td ${td} align="right">${f2(i.net!==undefined?i.net:i.lt)}</td></tr>`).join('')}</table>`;
+  const tbl=(its,start)=>`<table style="width:100%;border-collapse:collapse"><tr><th ${th} style="width:26px">Sr.<br>م</th><th ${th}>Code<br>الرمز</th><th ${th}>Item Description<br>البيان</th><th ${th}>Qty<br>الكمية</th><th ${th}>Price<br>السعر</th><th ${th}>Amount<br>المبلغ</th><th ${th}>VAT<br>الضريبة</th><th ${th}>Net Amt.<br>الصافي</th></tr>${its.map((i,k)=>`<tr><td ${td} align="center">${start+k+1}</td><td ${td}>${esc(i.code||'')}</td><td ${td}>${esc(i.name)}</td><td ${td} align="center">${i.uq!==undefined?i.uq+' '+esc(i.un||'Pcs')+((+i.f>1)?'<br><span style="font-size:9px;color:#444">('+i.qty+' pcs)</span>':''):i.qty}</td><td ${td} align="right">${f2(i.up!==undefined?i.up:i.price)}</td><td ${td} align="right">${f2(i.lt)}</td><td ${td} align="right">${f2(i.vat||0)}</td><td ${td} align="right">${f2(i.net!==undefined?i.net:i.lt)}</td></tr>`).join('')}</table>`;
   const tot=`<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px"><div style="width:45%;font-size:10.5px">
       <div dir="rtl" style="font-size:12px;font-weight:700;text-align:right;margin-bottom:6px">${arMoney(s.total,cur)}</div>
       <div style="text-align:center;margin-top:6px">${vatNo?saQrHtml(zatcaTLV(nmAr||nm,vatNo,iso,f2(s.total),f2(s.vat||0)),3):''}</div></div>
