@@ -952,7 +952,7 @@ function docBtns(k,id){
   const d=docFind(k,id);if(!d)return '';
   if(k==='journal'&&(d.src!=='manual'||!d.posted))return '';
   const b=(t,fn,ic)=>`<button class="ib" style="padding:4px 8px" title="${t}" onclick="event.stopPropagation();${fn}('${k}','${id}')">${ic}</button>`;
-  const ed=(k==='purchase'||(k==='note'&&d.kind==='debit')||(k==='sale'&&d.src==='pos'))?b('Edit','docEdit','✏️'):'';
+  const ed=(k==='purchase'||(k==='note'&&d.kind==='debit')||(k==='sale'&&(d.src==='pos'||d.src==='whole')))?b('Edit','docEdit','✏️'):'';
   return ed+b('Delete','docDel','🗑️');
 }
 function docBlock(k,d){
@@ -1004,6 +1004,12 @@ function docDel(k,id){
 function docEdit(k,id){
   const d=docGate(k,id);if(!d)return;
   if(k==='sale'){
+    if(d.src==='whole'){
+      if(!confirm('✏️ '+id+' এডিট করবেন? পাইকারি ফর্মে খুলবে। Save না চাপা পর্যন্ত কিছু বদলাবে না।'))return;
+      LB.ws={lines:d.items.map(i=>({pid:i.pid,qty:i.uq!==undefined?+i.uq:+i.qty,f:+i.f||1,un:i.un||'Pcs',price:i.up!==undefined?+i.up:+i.price}))};
+      H.ws={cust:d.cust||'',phone:d.phone||'',vat:d.cvat||'',cr:d.ccr||'',addr:d.addr||'',disc:d.disc||'',method:d.method||'cash',branch:d.branch||MAIN(),rep:d.rep||'',editId:d.id};
+      closeM();goTab('ws');return;
+    }
     if(d.src!=='pos')return toast('শুধু POS বিল এডিট হয় — অন্যটা মুছে নতুন করুন');
     if(!confirm('✏️ '+id+' এডিট করবেন? বিলটা POS এ খুলবে। "বিক্রি সম্পন্ন" না চাপা পর্যন্ত কিছু বদলাবে না।'))return;
     bill=d.items.map(i=>({pid:i.pid,qty:+i.qty,price:+i.price,f:1,un:''}));
@@ -3178,7 +3184,7 @@ function vWS(){
   const L=lb('ws').lines,tot=r2(sum(L,l=>l.qty*l.price)),d=Math.min(+hv('ws','disc',0)||0,tot);
   const rec=D.sales.filter(s=>s.src==='whole').slice(0,8);
   return hint('Sales — পাইকারি বিক্রি (Hole Sales)','পাইকারি/ডিলার বিক্রির বিল। পাইকারি দাম অটো আসবে (আইটেম বেসিক ডাটায় সেট করা), চাইলে লাইনে বদলান। কাস্টমারের নাম আবশ্যক।')+
-  `<div class="card"><datalist id="wcl">${wcAll().map(c=>`<option value="${esc(c.name)}">${esc([c.phone,c.vat].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
+  `<div class="card">${hh('ws').editId?`<div class="card" style="border:1px solid var(--warn)">✏️ <b>${esc(hh('ws').editId)}</b> এডিট হচ্ছে — "বিক্রি সম্পন্ন" চাপলে পুরনো বিলটা বদলে যাবে। <button class="btn g sm" onclick="H.ws={};LB.ws={lines:[]};render()">বাতিল</button></div>`:''}<datalist id="wcl">${wcAll().map(c=>`<option value="${esc(c.name)}">${esc([c.phone,c.vat].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
   <div class="row"><div><div style="display:flex;justify-content:space-between;align-items:center"><label style="margin:0">কাস্টমার / কোম্পানি *</label><button class="btn g" style="flex:0 0 auto;padding:2px 10px;font-size:12px;margin:0" onclick="wsNew()">➕ নতুন</button></div><div class="row" style="gap:6px"><input class="inp" style="margin-top:4px" list="wcl" placeholder="নামের কিছু অংশ লিখে সিলেক্ট করুন / Enter" value="${esc(hh('ws').cust??'')}" onchange="wsPick(this.value)" oninput="if(!event.inputType||event.inputType==='insertReplacementText')wsPick(this.value)" onkeydown="if(event.key==='Enter'){wsPick(this.value)}"></div></div><div><label style="margin-top:0">মোবাইল নম্বর</label>${hin('ws','phone','মোবাইল','tel')}</div></div>
   <div class="row"><div><label>ভ্যাট নম্বর (VAT No)</label>${hin('ws','vat','VAT No')}</div><div><label>বাণিজ্যিক রেজি. নম্বর (CR / تجاري)</label>${hin('ws','cr','CR No')}</div></div>
   <label>ঠিকানা</label>${hin('ws','addr','ঠিকানা')}
@@ -3267,9 +3273,14 @@ function wsUnit(i,v){
 function wsSave(){
   if(!chkPer())return;const L=lbLines('ws'),h=hh('ws'),br=hv('ws','branch',MAIN()),m=hv('ws','method','cash');
   if(!String(h.cust||'').trim())return toast('কাস্টমারের নাম দিন');if(!L.length)return toast('লাইন খালি');
-  for(const l of L)if(l.qty*(+l.f||1)>atB(P(l.pid),br))return toast('স্টক কম: '+P(l.pid).name+' ('+br+')');
-  const id=stNo('ws','W');
-  const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
+  const od=h.editId?D.sales.find(x=>x.id===h.editId):null;
+  if(h.editId&&!od){h.editId='';return toast('পুরনো বিল পাওয়া যায়নি')}
+  if(od){const bk=docBlock('sale',od);if(bk)return toast(bk)}
+  const oldQ=pid=>od?sum(od.items.filter(i=>i.pid===pid),i=>+i.qty):0;
+  for(const l of L)if(l.qty*(+l.f||1)>atB(P(l.pid),br)+oldQ(l.pid))return toast('স্টক কম: '+P(l.pid).name+' ('+br+')');
+  if(od)docReverse('sale',od);
+  const id=od?od.id:stNo('ws','W');
+  const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:od?od.t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
   s.items.forEach((it,ix)=>{const l=L[ix],f=+l.f||1;it.f=f;it.un=l.un||'Pcs';it.uq=l.qty;it.up=r2(l.price)});
   s.paidAmt=m==='due'?0:s.total;
   s.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','পাইকারি #'+id,i.cost);bqAdj(P(i.pid),br,-i.qty)});
