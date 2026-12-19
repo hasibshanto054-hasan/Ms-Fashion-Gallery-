@@ -3051,7 +3051,10 @@ const hin=(k,f,ph,ty,ex)=>`<input class="inp" ${ty?'type="'+ty+'"':''} placehold
 const hsel=(k,f,opts,def)=>{const cur=hh(k)[f]??def;return `<select onchange="hh('${k}').${f}=this.value">${opts.map(o=>{const v=Array.isArray(o)?o[0]:o,t=Array.isArray(o)?o[1]:o;return `<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(t)}</option>`}).join('')}</select>`};
 const LB={};const lb=k=>LB[k]=LB[k]||{lines:[]};
 const LBP={ws:p=>wsPrice(p,hv('ws','branch',MAIN())),xt:p=>p.cost,ia:p=>p.cost,dw:p=>p.cost,pc:p=>p.price,po:p=>p.cost,wr:p=>p.price};
-function lbAdd(k,q){const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');
+function lbAdd(k,q){
+  if(k==='ws'){const qs=String(q||'').trim(),ql=qs.toLowerCase();
+    if(qs&&!byCode(qs)){const ms=D.products.filter(x=>x.name.toLowerCase().includes(ql));if(ms.length>1){const i=document.getElementById('lbin');if(i){coSearch('lbdl',i,qs);return}}}}
+  const p=find(String(q||'').trim());if(!p)return toast('প্রোডাক্ট পাওয়া যায়নি');
   if(k==='ws'){
     const u=byCode(String(q).trim())===p?unitOf(p,q):null,f=u?(+u.f||1):1,un=u?(u.n||'Unit'):'Pcs',o=lb(k),br=hv('ws','branch',MAIN());
     const l=o.lines.find(x=>x.pid===p.id&&(+x.f||1)===f&&(x.un||'Pcs')===un);
@@ -3201,7 +3204,7 @@ function coItems(l){
   if(l==='lbdl'){const r=[];D.products.forEach(x=>{r.push({v:x.code||x.name,a:x.name,b:[x.code,'Pcs','Stock '+(x.stock??'')].filter(Boolean).join(' · ')});(x.units||[]).filter(u=>u.bc&&+u.f>1).forEach(u=>r.push({v:u.bc,a:x.name+' — '+(u.n||'Unit')+' ×'+u.f,b:[u.bc,'Stock '+(x.stock??'')].join(' · ')}))});return r}
   return [];
 }
-function coSearch(l,inp){
+function coSearch(l,inp,init){
   const old=document.getElementById('cosr');if(old)old.remove();
   const items=coItems(l),o=document.createElement('div');o.id='cosr';o.setAttribute('data-nt','1');
   o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:flex-start;justify-content:center;padding:12px';
@@ -3214,7 +3217,7 @@ function coSearch(l,inp){
     li.innerHTML=r.length?r.map((x,i)=>`<div data-i="${i}" style="padding:10px 12px;border-bottom:1px solid #eee"><b>${esc(x.a)}</b><div style="font-size:12px;color:#666">${esc(x.b)}</div></div>`).join(''):'<div style="padding:16px;color:#888">No result</div>';
     li._r=r;
   }
-  q.oninput=draw;draw();setTimeout(()=>q.focus(),50);
+  q.oninput=draw;if(init)q.value=init;draw();setTimeout(()=>q.focus(),50);
   function pick(x){o.remove();inp.value=x.v;inp.dispatchEvent(new Event('change',{bubbles:true}));if(l==='lbdl')inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))}
   li.onclick=e=>{const d=e.target.closest('[data-i]');if(d)pick(li._r[+d.dataset.i])};
   q.onkeydown=e=>{if(e.key==='Enter'&&li._r&&li._r[0])pick(li._r[0]);if(e.key==='Escape')o.remove()};
@@ -3277,7 +3280,7 @@ function wsSave(){
   if(h.editId&&!od){h.editId='';return toast('পুরনো বিল পাওয়া যায়নি')}
   if(od){const bk=docBlock('sale',od);if(bk)return toast(bk)}
   const oldQ=pid=>od?sum(od.items.filter(i=>i.pid===pid),i=>+i.qty):0;
-  for(const l of L){const av=atB(P(l.pid),br)+oldQ(l.pid),nd=l.qty*(+l.f||1);if(nd>av)return toast('স্টক কম: '+P(l.pid).name+' ('+br+') — আছে '+av+' pcs, লাগবে '+nd+' pcs (মোট স্টক '+(P(l.pid).stock||0)+')')}
+  const negs=[];for(const l of L){const av=atB(P(l.pid),br)+oldQ(l.pid),nd=l.qty*(+l.f||1);if(nd>av)negs.push(P(l.pid).name+' ('+(av-nd)+')')}
   if(od)docReverse('sale',od);
   const id=od?od.id:stNo('ws','W');
   const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:od?od.t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
@@ -3286,7 +3289,7 @@ function wsSave(){
   s.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','পাইকারি #'+id,i.cost);bqAdj(P(i.pid),br,-i.qty)});
   postSale(s,{cc:br});D.sales.unshift(s);
   D.wcust=D.wcust||[];{const n=s.cust,c=D.wcust.find(x=>x.name===n);const o={name:n,phone:s.phone,vat:s.cvat,cr:s.ccr,addr:s.addr};if(c)Object.assign(c,o);else D.wcust.push(o)}
-  LB.ws={lines:[]};H.ws={};sv();render();docPrint('sale',s.id);
+  LB.ws={lines:[]};H.ws={};sv();render();docPrint('sale',s.id);if(negs.length)setTimeout(()=>toast('⚠️ স্টক মাইনাসে গেছে: '+negs.join(', ')),600);
 }
 let wrS={id:''};
 function vWR(){
