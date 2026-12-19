@@ -3277,7 +3277,7 @@ function wsSave(){
   if(h.editId&&!od){h.editId='';return toast('পুরনো বিল পাওয়া যায়নি')}
   if(od){const bk=docBlock('sale',od);if(bk)return toast(bk)}
   const oldQ=pid=>od?sum(od.items.filter(i=>i.pid===pid),i=>+i.qty):0;
-  for(const l of L)if(l.qty*(+l.f||1)>atB(P(l.pid),br)+oldQ(l.pid))return toast('স্টক কম: '+P(l.pid).name+' ('+br+')');
+  for(const l of L){const av=atB(P(l.pid),br)+oldQ(l.pid),nd=l.qty*(+l.f||1);if(nd>av)return toast('স্টক কম: '+P(l.pid).name+' ('+br+') — আছে '+av+' pcs, লাগবে '+nd+' pcs (মোট স্টক '+(P(l.pid).stock||0)+')')}
   if(od)docReverse('sale',od);
   const id=od?od.id:stNo('ws','W');
   const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:od?od.t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
