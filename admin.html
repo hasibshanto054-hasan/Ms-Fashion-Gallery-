@@ -108,6 +108,23 @@ function mkBtn(){
   b.onclick=window.langPick;document.body.appendChild(b);
 }
 if(document.body)mkBtn();else document.addEventListener('DOMContentLoaded',mkBtn);
+
+/* offline support: service worker + offline bar */
+try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}catch(e){}
+(function(){
+  var M={bn:'📴 অফলাইন — ডাটা এই ডিভাইসে সেভ হচ্ছে, নেট এলে সিঙ্ক হবে',en:'📴 Offline — data is saved on this device and syncs when online',ar:'📴 غير متصل — تُحفظ البيانات على هذا الجهاز وتتزامن عند عودة الاتصال'};
+  function bar(){
+    var b=document.getElementById('i18noff');
+    if(navigator.onLine){if(b)b.remove();return}
+    if(b||!document.body)return;
+    b=document.createElement('div');b.id='i18noff';b.setAttribute('data-nt','1');b.textContent=M[lang]||M.en;
+    b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#b45309;color:#fff;font:12px system-ui,sans-serif;text-align:center;padding:3px 6px;pointer-events:none';
+    document.body.appendChild(b);
+  }
+  window.addEventListener('offline',bar);
+  window.addEventListener('online',bar);
+  if(document.body)bar();else document.addEventListener('DOMContentLoaded',bar);
+})();
 })();
 </script>
 <meta charset="utf-8">
@@ -399,6 +416,7 @@ function schedulePush(){
   if(!cloudOn()||!logged||!AUTH.rt)return;
   clearTimeout(_pubT);_pubT=setTimeout(()=>cloudPush(false),2500);
 }
+window.addEventListener('online',()=>{try{schedulePush()}catch(e){}});
 function catalogObj(){
   const S=D.set;
   return{v:Date.now(),
