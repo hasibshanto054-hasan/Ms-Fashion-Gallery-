@@ -1339,6 +1339,8 @@ function printRpt(){
 
 /* ----- navigation (ERP modules: ST / GL / VA / PM) ----- */
 const MOD=[
+ {k:'KH',t:'Account Statement - كشف الحساب',b:'Customer & supplier statements — invoices, payments, balance (كشف الحساب)',ico:'🧾',items:[
+  ['stm','Account Statement / كشف الحساب','Search company → all invoices, payment dates, balance, PDF']]},
  {k:'GM',t:'General Setup - GM',b:'মূল সেটআপ — কোম্পানি, ব্রাঞ্চ, ক্যালেন্ডার, দেশ/শহর, ব্যাংক, মুদ্রা, সিকিউরিটি',ico:'⚙️',num:true,items:[
   ['-','Company and Branches','কোম্পানি ও ব্রাঞ্চ'],
   ['set','Company, Country and Saudi (ZATCA) Settings','দোকানের তথ্য, দেশ, ভ্যাট, SAR রেট, ক্লাউড, ব্যাকআপ'],
@@ -2168,6 +2170,123 @@ function supEdit(id){
 }
 function supEditSave(id){const s=D.suppliers.find(x=>x.id===id);if(!s)return;s.code=$('#se_c').value.trim();s.vat=$('#se_v').value.trim();s.phone=$('#se_p').value.trim();sv();closeM();render();toast('✅ Saved')}
 function supAdd(){const n=$('#sp_n').value.trim();if(!n)return toast('নাম দিন');if(D.suppliers.some(s=>s.name===n))return toast('এই নামে সাপ্লায়ার আছে');D.suppliers.push({id:Date.now(),name:n,phone:$('#sp_p').value.trim(),vat:$('#sp_v').value.trim(),code:$('#sp_c').value.trim()});sv();toast('✅ Added');render()}
+
+/* ===== Account Statement / كشف الحساب ===== */
+let STM={k:'c',who:'',q:'',from:'',to:''};
+const sx=x=>String(x==null?'':x);
+function stmParties(k){
+  const m=new Map();
+  const add=(n,o)=>{n=sx(n).trim();if(!n)return;const c=m.get(n)||{name:n,phone:'',vat:'',cr:'',addr:'',code:'',ids:[]};['phone','vat','cr','addr','code'].forEach(f=>{if(o&&o[f]&&!c[f])c[f]=sx(o[f])});m.set(n,c);return c};
+  if(k==='c'){
+    (D.wcust||[]).forEach(x=>add(x.name,x));
+    D.sales.forEach(s=>{if(s.cust){const c=add(s.cust,{phone:s.phone,vat:s.cvat,cr:s.ccr,addr:s.addr});c.ids.push(s.id)}});
+  }else{
+    (D.suppliers||[]).forEach(x=>add(x.name,x));
+    D.purchases.forEach(p=>{if(p.supplier){const c=add(p.supplier,{});c.ids.push(p.id);if(p.inv)c.ids.push(p.inv)}});
+  }
+  return [...m.values()];
+}
+function stmRows(k,name){
+  const R=[],AR=AC().ar,AP=AC().ap;
+  const J=src=>D.journal.filter(e=>e.src===src);
+  if(k==='c'){
+    const rr=J('rrv');
+    D.sales.filter(s=>s.cust===name).forEach(s=>{
+      const wh=s.src==='whole';
+      R.push({t:s.t,ref:s.id,doc:'sale',did:s.id,desc:(wh?'Tax invoice / فاتورة ضريبية':'Sales invoice / فاتورة مبيعات')+' — '+(s.method==='due'?'Credit / آجل':'Cash / نقدي'),d:s.total,c:0,inv:s.id,due:s.method==='due'});
+      let paid=0;
+      if(s.method!=='due'){R.push({t:s.t,ref:s.id,desc:'Payment received / دفعة مستلمة — '+(({cash:'Cash / نقدي',card:'Card / شبكة',bkash:'bKash',nagad:'Nagad'})[s.method]||sx(s.method)),d:0,c:s.total,pay:1});}
+      else{
+        rr.forEach(e=>{const m=/বিল #([^\s–]+)/.exec(e.desc||'');if(m&&m[1]===s.id){const a=sum(e.lines.filter(l=>l.a===AR),l=>l.c);if(a>0){paid+=a;R.push({t:e.t,ref:e.ref,desc:'Payment received / دفعة مستلمة ('+e.ref+')',d:0,c:a,pay:1,inv:s.id})}}});
+        const df=r2((s.paidAmt||0)-paid);if(df>0.005)R.push({t:s.paidAt||s.t,ref:s.id,desc:'Payment received / دفعة مستلمة',d:0,c:df,pay:1,inv:s.id});
+      }
+    });
+    (D.st.docs||[]).filter(x=>x.kind==='wret').forEach(x=>{const s=D.sales.find(y=>y.id===x.sid);if(!s||s.cust!==name)return;
+      R.push({t:x.t,ref:x.id,desc:'Credit note (return) / إشعار دائن (مرتجع) — '+s.id,d:0,c:x.total});
+      if(s.method!=='due')R.push({t:x.t,ref:x.id,desc:'Refund / استرداد نقدي',d:x.total,c:0});});
+  }else{
+    const rp=J('rpv');
+    D.purchases.filter(p=>p.supplier===name).forEach(p=>{
+      R.push({t:p.invd?(+p.invd||new Date(p.invd).getTime()||p.t):p.t,ref:p.inv||p.id,doc:'purchase',did:p.id,desc:'Purchase invoice / فاتورة مشتريات'+(p.inv?' ('+p.id+')':''),d:0,c:p.total,inv:p.id,due:p.method==='due'});
+      let paid=0;
+      rp.forEach(e=>{if((e.desc||'').indexOf(' — '+name+' / '+p.id)<0)return;const nx=e.desc.charAt(e.desc.indexOf(' / '+p.id)+3+sx(p.id).length);if(nx&&!/[\s–]/.test(nx))return;const a=sum(e.lines.filter(l=>l.a===AP),l=>l.d);if(a>0){paid+=a;R.push({t:e.t,ref:e.ref,desc:'Payment made / دفعة مسددة ('+e.ref+')',d:a,c:0,pay:1,inv:p.id})}});
+      const df=r2((p.paidAmt||0)-paid);if(df>0.005)R.push({t:p.t,ref:p.id,desc:'Payment made / دفعة مسددة',d:df,c:0,pay:1,inv:p.id});
+      const ln=D.notes.filter(n=>n.supplier===name&&n.ref===p.id&&n.kind==='debit');let la=0;
+      ln.forEach(n=>{la+=n.total;R.push({t:n.t,ref:n.id,desc:'Purchase return (debit note) / مرتجع مشتريات',d:n.total,c:0})});
+      const df2=r2((p.adj||0)-la);if(Math.abs(df2)>0.005)R.push({t:p.t,ref:p.id,desc:'Adjustment / تسوية',d:df2>0?df2:0,c:df2<0?-df2:0});
+    });
+    D.notes.filter(n=>n.supplier===name&&!n.ref).forEach(n=>R.push({t:n.t,ref:n.id,desc:n.kind==='debit'?'Debit note / إشعار مدين':'Credit note / إشعار دائن',d:n.kind==='debit'?n.total:0,c:n.kind==='credit'?n.total:0}));
+  }
+  R.forEach((r,i)=>r.i=i);
+  R.sort((a,b)=>a.t-b.t||a.i-b.i);
+  return R;
+}
+function stmCalc(k,name,from,to){
+  const all=stmRows(k,name),f=from?new Date(from+'T00:00:00').getTime():0,e=to?new Date(to+'T23:59:59').getTime():Infinity;
+  const sg=k==='c'?1:-1;
+  let open=0;all.filter(r=>r.t<f).forEach(r=>open+=sg*(r.d-r.c));
+  const rows=all.filter(r=>r.t>=f&&r.t<=e);let b=open;rows.forEach(r=>{b+=sg*(r.d-r.c);r.b=r2(b)});
+  const D1=r2(sum(rows,r=>r.d)),C1=r2(sum(rows,r=>r.c));
+  return{rows,open:r2(open),close:r2(b),D:D1,C:C1,all};
+}
+function stmBal(k,name){const a=stmRows(k,name),sg=k==='c'?1:-1;return r2(sum(a,r=>sg*(r.d-r.c)))}
+const stmD=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return p(d.getDate())+'-'+p(d.getMonth()+1)+'-'+d.getFullYear()};
+function stmSet(f,v){STM[f]=v;if(f==='k'){STM.who='';STM.q=''}render()}
+function stmPick(i){const L=stmParties(STM.k);STM.who=window._stmL[i]||'';render();scrollTo(0,0)}
+function vSTM(){
+  const k=STM.k,cur=(D.set&&D.set.wsCur)||'SAR';
+  let h=hint('Account Statement / كشف الحساب','Search a company by name, mobile, VAT, CR or invoice no. — see all invoices and payment dates.');
+  h+=`<div class="card"><div class="row"><button class="btn ${k==='c'?'':'g'}" onclick="stmSet('k','c')">👥 Customers / العملاء</button><button class="btn ${k==='s'?'':'g'}" onclick="stmSet('k','s')">🏭 Suppliers / الموردون</button></div></div>`;
+  if(!STM.who){
+    const q=STM.q.trim().toLowerCase();
+    let L=stmParties(k).filter(p=>!q||[p.name,p.phone,p.vat,p.cr,p.code,p.ids.join(' ')].join(' ').toLowerCase().includes(q));
+    L=L.map(p=>Object.assign(p,{bal:stmBal(k,p.name)}));L.sort((a,b)=>Math.abs(b.bal)-Math.abs(a.bal)||a.name.localeCompare(b.name));
+    window._stmL=L.map(p=>p.name);
+    h+=`<input class="search" id="stmq" placeholder="🔍 Company name / mobile / VAT / CR / invoice no. — اسم الشركة / الجوال / الرقم الضريبي / رقم الفاتورة" value="${esc(STM.q)}" oninput="STM.q=this.value;clearTimeout(window._stt);window._stt=setTimeout(()=>{render();const s=$('#stmq');s.focus();s.setSelectionRange(s.value.length,s.value.length)},300)" style="margin-bottom:8px">`;
+    h+=`<div class="card" style="padding:0 10px">${L.slice(0,150).map((p,i)=>`<div class="ci" style="cursor:pointer" onclick="stmPick(${i})"><div class="m"><b>${esc(p.name)}</b><br><small style="color:var(--mut)">${esc([p.phone,p.vat&&'VAT '+p.vat,p.cr&&'CR '+p.cr].filter(Boolean).join(' · '))}</small></div><div style="text-align:right"><b style="color:${p.bal>0.005?'var(--bad)':'var(--ok)'}">${tk2(p.bal)}</b><br><small style="color:var(--mut)">${k==='c'?'Owes / عليه':'We owe / علينا'}</small></div></div>`).join('')||'<div class="empty" style="padding:14px">No match / لا يوجد</div>'}</div>`;
+    return h;
+  }
+  const name=STM.who,P=stmParties(k).find(x=>x.name===name)||{name,phone:'',vat:'',cr:'',addr:''},S=stmCalc(k,name,STM.from,STM.to);
+  h+=`<div class="card"><div class="row"><b style="flex:1;font-size:16px">${esc(name)}</b><button class="btn g" style="flex:0 0 auto;width:auto" onclick="STM.who='';render()">← List</button></div><small style="color:var(--mut)">${esc([P.phone,P.vat&&'VAT '+P.vat,P.cr&&'CR '+P.cr,P.addr].filter(Boolean).join(' · '))}</small>
+  <div class="row" style="margin-top:8px"><div><label style="margin-top:0">From / من</label><input class="inp" type="date" value="${STM.from}" onchange="stmSet('from',this.value)"></div><div><label style="margin-top:0">To / إلى</label><input class="inp" type="date" value="${STM.to}" onchange="stmSet('to',this.value)"></div></div>
+  <div class="row" style="margin-top:8px"><button class="btn" onclick="stmPrint()">🖨️ PDF / Print</button>${k==='c'?`<button class="btn ok" onclick="stmPay()">💵 Receive payment</button>`:`<button class="btn ok" onclick="stmPay()">💸 Pay supplier</button>`}</div></div>`;
+  const dl=k==='c'?'Debit / مدين (Invoice)':'Debit / مدين (Paid)',cl=k==='c'?'Credit / دائن (Paid)':'Credit / دائن (Invoice)';
+  h+=`<div class="card"><div class="tbl"><table><tr><th>Date</th><th>Doc / Description</th><th>${dl}</th><th>${cl}</th><th>Balance / الرصيد</th></tr>
+  <tr style="background:rgba(128,128,128,.12)"><td colspan="4"><b>Opening balance / الرصيد الافتتاحي</b></td><td><b>${tk2(S.open)}</b></td></tr>
+  ${S.rows.map(r=>`<tr><td style="white-space:nowrap">${stmD(r.t)}</td><td>${r.doc?`<a href="#" onclick="event.preventDefault();docAsk('${r.doc}','${esc(r.did)}')"><b>${esc(r.ref)}</b> 🧾</a>`:`<b>${esc(r.ref)}</b>`}<br><small style="color:var(--mut)">${esc(r.desc)}</small></td><td>${r.d?tk2(r.d):''}</td><td style="color:var(--ok)">${r.c?tk2(r.c):''}</td><td><b>${tk2(r.b)}</b></td></tr>`).join('')||'<tr><td colspan="5">No transactions / لا توجد حركات</td></tr>'}
+  <tr style="background:rgba(128,128,128,.12)"><td colspan="2"><b>Total / الإجمالي</b></td><td><b>${tk2(S.D)}</b></td><td><b>${tk2(S.C)}</b></td><td></td></tr></table></div>
+  <div class="tot b"><span>Closing balance / الرصيد الختامي (${k==='c'?'Customer owes / عليه':'We owe / علينا'})</span><span>${tk2(S.close)}</span></div></div>`;
+  const op=D[k==='c'?'sales':'purchases'].filter(x=>(k==='c'?x.cust:x.supplier)===name&&x.method==='due'&&(k==='c'?(sOut(x)>0.005):(pout(x)>0.005)));
+  if(op.length)h+=`<div class="card"><b>Open invoices / فواتير غير مسددة</b><div class="tbl"><table><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Due / المتبقي</th><th>Days / أيام</th></tr>${op.map(x=>`<tr><td>${esc(x.id)}</td><td>${stmD(x.t)}</td><td>${tk2(x.total)}</td><td><b>${tk2(k==='c'?sOut(x):pout(x))}</b></td><td>${bn(Math.floor((Date.now()-x.t)/864e5))}</td></tr>`).join('')}</table></div></div>`;
+  return h;
+}
+function stmPay(){
+  if(STM.k==='c'){const o=D.sales.filter(x=>x.cust===STM.who&&x.method==='due'&&!x.paidAt&&sOut(x)>0.005).sort((a,b)=>a.t-b.t)[0];if(!o)return toast('No unpaid credit invoice / لا توجد فواتير آجلة');rrvSel=o.id;goTab('rrv')}
+  else{const o=D.purchases.filter(x=>x.supplier===STM.who&&pout(x)>0.005).sort((a,b)=>a.t-b.t)[0];if(!o)return toast('No unpaid invoice / لا توجد فواتير غير مسددة');rpvSup=STM.who;rpvSel=o.id;goTab('rpv')}
+}
+function stmHtml(k,name,from,to){
+  const S0=saCfg(),cur=(D.set&&D.set.wsCur)||'SAR',vatNo=D.set.vat||S0.vat||'',nm=S0.name||D.set.shop||'',nmAr=S0.nameAr||'',addr=S0.addr||D.set.addr||'',cr=S0.cr||'';
+  const P=stmParties(k).find(x=>x.name===name)||{name},S=stmCalc(k,name,from,to),f2=x=>r2(x).toFixed(2);
+  const L=(e,a)=>`<span>${e}</span> / <span dir="rtl" style="color:#333">${a}</span>`;
+  const th='style="background:#eee;border:1px solid #444;padding:3px 4px;font-size:10.5px;text-align:center"',td='style="border:1px solid #444;padding:3px 4px;font-size:10.5px"',tn='style="border:1px solid #444;padding:3px 4px;font-size:10.5px;text-align:right;white-space:nowrap"';
+  const head=`<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:6px">
+    <div style="max-width:48%"><div style="font-size:17px;font-weight:700">${esc(nm)}</div><div style="font-size:10.5px">${esc(addr)}</div>${vatNo?'<div style="font-size:11px;font-weight:700">VAT No: '+esc(vatNo)+'</div>':''}${cr?'<div style="font-size:10.5px">C.R '+esc(cr)+'</div>':''}</div>
+    <div dir="rtl" style="max-width:48%;text-align:right"><div style="font-size:17px;font-weight:700">${esc(nmAr)}</div><div style="font-size:10.5px">${esc(S0.addrAr||'')}</div>${vatNo?'<div style="font-size:11px;font-weight:700">الرقم الضريبي: '+esc(vatNo)+'</div>':''}${cr?'<div style="font-size:10.5px">س.ت '+esc(cr)+'</div>':''}</div></div>
+    <div style="text-align:center;font-size:15px;font-weight:700;margin:6px 0;border-bottom:1px solid #444;padding-bottom:4px">ACCOUNT STATEMENT / كشف حساب ${k==='c'?'(Customer / عميل)':'(Supplier / مورد)'}</div>
+    <table style="width:100%;font-size:11px;margin-bottom:6px;table-layout:fixed"><tr><td style="width:55%;vertical-align:top"><table style="width:100%;table-layout:fixed;font-size:11px">${[[L('Name','الاسم'),esc(name)],[L('VAT #','الرقم الضريبي'),esc(P.vat||'')],[L('CR #','السجل التجاري'),esc(P.cr||'')],[L('Address','العنوان'),esc(P.addr||'')],[L('Phone','الهاتف'),esc(P.phone||'')]].filter(r=>r[1]||/Name/.test(r[0])).map(r=>`<tr><td style="width:40%;vertical-align:top;font-weight:700;padding:1px 0">${r[0]}</td><td style="word-break:break-word">${r[1]}</td></tr>`).join('')}</table></td>
+    <td style="vertical-align:top"><table style="width:100%;font-size:11px">${[[L('Period','الفترة'),(from?stmD(new Date(from+'T00:00:00').getTime()):'—')+' → '+(to?stmD(new Date(to+'T00:00:00').getTime()):stmD(Date.now()))],[L('Printed','تاريخ الطباعة'),stmD(Date.now())],[L('Currency','العملة'),cur]].map(r=>`<tr><td style="width:40%;font-weight:700">${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table></td></tr></table>`;
+  const dl=k==='c'?'Debit<br>مدين':'Debit<br>مدين',cl='Credit<br>دائن';
+  const rows=S.rows.map(r=>`<tr><td ${td}>${stmD(r.t)}</td><td ${td}>${esc(r.ref)}</td><td ${td}>${esc(r.desc)}</td><td ${tn}>${r.d?f2(r.d):''}</td><td ${tn}>${r.c?f2(r.c):''}</td><td ${tn}><b>${f2(r.b)}</b></td></tr>`).join('');
+  const op=D[k==='c'?'sales':'purchases'].filter(x=>(k==='c'?x.cust:x.supplier)===name&&x.method==='due'&&(k==='c'?(sOut(x)>0.005):(pout(x)>0.005)));
+  return `<div style="font-family:Arial,sans-serif;color:#000;padding:10px 30px;font-size:11px">${head}
+  <table style="width:100%;border-collapse:collapse"><thead><tr><th ${th}>Date<br>التاريخ</th><th ${th}>Doc No<br>رقم المستند</th><th ${th}>Description<br>البيان</th><th ${th}>${dl}</th><th ${th}>${cl}</th><th ${th}>Balance<br>الرصيد</th></tr></thead><tbody>
+  <tr><td ${td} colspan="5"><b>Opening balance / الرصيد الافتتاحي</b></td><td ${tn}><b>${f2(S.open)}</b></td></tr>${rows}
+  <tr style="background:#eee"><td ${td} colspan="3"><b>Total / الإجمالي</b></td><td ${tn}><b>${f2(S.D)}</b></td><td ${tn}><b>${f2(S.C)}</b></td><td ${tn}></td></tr>
+  <tr style="background:#ddd"><td ${td} colspan="5"><b>Closing balance / الرصيد الختامي — ${k==='c'?'Customer owes us / مستحق علينا':'We owe supplier / مستحق للمورد'} (${cur})</b></td><td ${tn}><b>${f2(S.close)}</b></td></tr></tbody></table>
+  ${op.length?`<div style="margin-top:10px;font-weight:700">Open invoices / فواتير غير مسددة</div><table style="width:100%;border-collapse:collapse;margin-top:3px"><tr><th ${th}>Invoice</th><th ${th}>Date</th><th ${th}>Total</th><th ${th}>Due / المتبقي</th></tr>${op.map(x=>`<tr><td ${td}>${esc(x.id)}</td><td ${td}>${stmD(x.t)}</td><td ${tn}>${f2(x.total)}</td><td ${tn}><b>${f2(k==='c'?sOut(x):pout(x))}</b></td></tr>`).join('')}</table>`:''}
+  <div style="display:flex;justify-content:space-between;margin-top:30px"><div style="width:40%;border-top:1px solid #000;text-align:center;padding-top:3px">Prepared by / أعده</div><div style="width:40%;border-top:1px solid #000;text-align:center;padding-top:3px">Receiver / المستلم</div></div></div>`;
+}
+function stmPrint(){printArea(stmHtml(STM.k,STM.who,STM.from,STM.to),'Statement-'+STM.who)}
 
 /* ===== PRODUCTS ===== */
 let pq='';
@@ -3580,7 +3699,7 @@ const RV={};
 
 
 /* ----- screen registry ----- */
-const VIEWS={dash:vDash,pos:vPOS,stock:vPR,prod:vProd,ord:vOrd,sup:vSup,je:vJE,rv:vRV,rrv:vRRV,pv:vPV,rpv:vRPV,ob:vOB,jsum:vJSum,tb:vTB,acc:vAcc,fy:vFY,cfg:vCfg,dn:vDN,cn:vCN,post:vPost,unA:vUnA,unE:vUnE,unI:vUnI,vrep:vVRep,ana:vAna,off:vOff,set:vSet};
+const VIEWS={stm:vSTM,dash:vDash,pos:vPOS,stock:vPR,prod:vProd,ord:vOrd,sup:vSup,je:vJE,rv:vRV,rrv:vRRV,pv:vPV,rpv:vRPV,ob:vOB,jsum:vJSum,tb:vTB,acc:vAcc,fy:vFY,cfg:vCfg,dn:vDN,cn:vCN,post:vPost,unA:vUnA,unE:vUnE,unI:vUnI,vrep:vVRep,ana:vAna,off:vOff,set:vSet};
 MOD.forEach(m=>{VIEWS['m_'+m.k]=()=>vMod(m.k)});VIEWS.home=vHome;
 Object.assign(VIEWS,{cash:vCash,bcp:vBCP,cats:vCats,bid:vBID,bpr:vBPR,srp:vSR,srs:vSRp,ssv:vSSv,tgt:vTgt,ws:vWS,wr:vWR,st_dn:vDN,xt:vXT,rb:vRB,ia:vIA,dw:vDW,pc:vPC,po:vPO,lk:()=>vLK(true),ul:()=>vLK(false),cp:()=>vCP(true),op:()=>vCP(false),st_post:vPost,st_unpost:vUnH,eod:vEOD,os_e:vOS,os_p:vOSP,os_post:vOSPo,os_un:vOSU,ssp:vPSP,ssq:vPSS,iq_ib:vIB,iq_bc:vIBC,iq_s:vSI,iq_t:vTI,iq_w:vWI,r_inv:vPInv},RV);
 
