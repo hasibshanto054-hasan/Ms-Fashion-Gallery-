@@ -1025,7 +1025,7 @@ function docEdit(k,id){
     if(d.src==='whole'){
       if(!confirm('✏️ '+id+' এডিট করবেন? পাইকারি ফর্মে খুলবে। Save না চাপা পর্যন্ত কিছু বদলাবে না।'))return;
       LB.ws={lines:d.items.map(i=>({pid:i.pid,qty:i.uq!==undefined?+i.uq:+i.qty,f:+i.f||1,un:i.un||'Pcs',price:i.up!==undefined?+i.up:+i.price}))};
-      H.ws={cust:d.cust||'',phone:d.phone||'',vat:d.cvat||'',cr:d.ccr||'',addr:d.addr||'',disc:d.disc||'',method:d.method||'cash',branch:d.branch||MAIN(),rep:d.rep||'',editId:d.id};
+      H.ws={cust:d.cust||'',phone:d.phone||'',vat:d.cvat||'',cr:d.ccr||'',addr:d.addr||'',disc:d.disc||'',method:d.method||'cash',branch:d.branch||MAIN(),rep:d.rep||'',editId:d.id,date:dateVal(d.t)};
       closeM();goTab('ws');return;
     }
     if(d.src!=='pos')return toast('শুধু POS বিল এডিট হয় — অন্যটা মুছে নতুন করুন');
@@ -2174,6 +2174,7 @@ function supAdd(){const n=$('#sp_n').value.trim();if(!n)return toast('নাম 
 /* ===== Account Statement / كشف الحساب ===== */
 let STM={k:'c',who:'',q:'',from:'',to:''};
 const sx=x=>String(x==null?'':x);
+const stmN=x=>sx(x).toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[-_.,]/g,' ').replace(/\s+/g,' ').trim();
 function stmParties(k){
   const m=new Map();
   const add=(n,o)=>{n=sx(n).trim();if(!n)return;const c=m.get(n)||{name:n,phone:'',vat:'',cr:'',addr:'',code:'',ids:[]};['phone','vat','cr','addr','code'].forEach(f=>{if(o&&o[f]&&!c[f])c[f]=sx(o[f])});m.set(n,c);return c};
@@ -2238,8 +2239,8 @@ function vSTM(){
   let h=hint('Account Statement / كشف الحساب','Search a company by name, mobile, VAT, CR or invoice no. — see all invoices and payment dates.');
   h+=`<div class="card"><div class="row"><button class="btn ${k==='c'?'':'g'}" onclick="stmSet('k','c')">👥 Customers / العملاء</button><button class="btn ${k==='s'?'':'g'}" onclick="stmSet('k','s')">🏭 Suppliers / الموردون</button></div></div>`;
   if(!STM.who){
-    const q=STM.q.trim().toLowerCase();
-    let L=stmParties(k).filter(p=>!q||[p.name,p.phone,p.vat,p.cr,p.code,p.ids.join(' ')].join(' ').toLowerCase().includes(q));
+    const qt=stmN(STM.q).split(' ').filter(Boolean);
+    let L=stmParties(k).filter(p=>{const hay=stmN([p.name,p.phone,p.vat,p.cr,p.code,p.ids.join(' ')].join(' '));return qt.every(t=>hay.includes(t))});
     L=L.map(p=>Object.assign(p,{bal:stmBal(k,p.name)}));L.sort((a,b)=>Math.abs(b.bal)-Math.abs(a.bal)||a.name.localeCompare(b.name));
     window._stmL=L.map(p=>p.name);
     h+=`<input class="search" id="stmq" placeholder="🔍 Company name / mobile / VAT / CR / invoice no. — اسم الشركة / الجوال / الرقم الضريبي / رقم الفاتورة" value="${esc(STM.q)}" oninput="STM.q=this.value;clearTimeout(window._stt);window._stt=setTimeout(()=>{render();const s=$('#stmq');s.focus();s.setSelectionRange(s.value.length,s.value.length)},300)" style="margin-bottom:8px">`;
@@ -3328,6 +3329,7 @@ function vWS(){
   <div class="row"><div><div style="display:flex;justify-content:space-between;align-items:center"><label style="margin:0">কাস্টমার / কোম্পানি *</label><button class="btn g" style="flex:0 0 auto;padding:2px 10px;font-size:12px;margin:0" onclick="wsNew()">➕ নতুন</button></div><div class="row" style="gap:6px"><input class="inp" style="margin-top:4px" list="wcl" placeholder="নামের কিছু অংশ লিখে সিলেক্ট করুন / Enter" value="${esc(hh('ws').cust??'')}" onchange="wsPick(this.value)" oninput="if(!event.inputType||event.inputType==='insertReplacementText')wsPick(this.value)" onkeydown="if(event.key==='Enter'){wsPick(this.value)}"></div></div><div><label style="margin-top:0">মোবাইল নম্বর</label>${hin('ws','phone','মোবাইল','tel')}</div></div>
   <div class="row"><div><label>ভ্যাট নম্বর (VAT No)</label>${hin('ws','vat','VAT No')}</div><div><label>বাণিজ্যিক রেজি. নম্বর (CR / تجاري)</label>${hin('ws','cr','CR No')}</div></div>
   <label>ঠিকানা</label>${hin('ws','addr','ঠিকানা')}
+  <label>Invoice date / تاريخ الفاتورة</label><input class="inp" type="date" value="${esc(hh('ws').date||dateVal(Date.now()))}" max="${dateVal(Date.now())}" onchange="hh('ws').date=this.value">
   <div class="row"><div><label>সেলস রেপ</label>${hsel('ws','rep',[['','— নেই —'],...D.st.reps.filter(r=>r.type==='rep').map(r=>[r.name,r.name])],'')}</div><div><label>ব্রাঞ্চ</label>${hsel('ws','branch',brs(),MAIN())}</div></div></div>`+lbView('ws',{price:true})+
   `<div class="card"><div class="row"><div><label style="margin-top:0">ডিসকাউন্ট ৳</label><input class="inp" type="number" step="any" placeholder="0" value="${esc(hh('ws').disc??'')}" oninput="wsDisc(this.value)"></div><div><label style="margin-top:0">পেমেন্ট</label>${hsel('ws','method',PAYM,'cash')}</div></div><div class="tot b"><span>মোট</span><span id="wsTot">${tk2(tot-d)}</span></div>
   <button class="btn ok" style="margin-top:8px" onclick="wsSave()">✓ বিক্রি সম্পন্ন করুন</button><button class="btn g" style="margin-top:8px" onclick="LB.ws={lines:[]};H.ws={};render()">নতুন করে শুরু</button></div>
@@ -3420,7 +3422,8 @@ function wsSave(){
   const negs=[];for(const l of L){const av=atB(P(l.pid),br)+oldQ(l.pid),nd=l.qty*(+l.f||1);if(nd>av)negs.push(P(l.pid).name+' ('+(av-nd)+')')}
   if(od)docReverse('sale',od);
   const id=od?od.id:stNo('ws','W');
-  const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:od?od.t:Date.now(),src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:Date.now()});
+  const T0=(()=>{const dv=h.date||dateVal(Date.now());if(od&&dv===dateVal(od.t))return od.t;if(dv===dateVal(Date.now()))return od?od.t:Date.now();const n=new Date();return new Date(dv+'T'+String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+':00').getTime()})();
+  const s=buildSale(L.map(l=>{const f=+l.f||1;return{pid:l.pid,qty:l.qty*f,price:l.price/f}}),+h.disc||0,0,m,{id,t:T0,src:'whole',cust:h.cust.trim(),phone:h.phone||'',cvat:(h.vat||'').trim(),ccr:(h.cr||'').trim(),addr:(h.addr||'').trim(),rep:h.rep||'',branch:br,paidAt:m==='due'?null:T0});
   s.items.forEach((it,ix)=>{const l=L[ix],f=+l.f||1;it.f=f;it.un=l.un||'Pcs';it.uq=l.qty;it.up=r2(l.price)});
   s.paidAmt=m==='due'?0:s.total;
   s.items.forEach(i=>{stockMove(i.pid,-i.qty,'sale','পাইকারি #'+id,i.cost);bqAdj(P(i.pid),br,-i.qty)});
